@@ -22,6 +22,7 @@ project(edhttp)
 
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(NGHTTP2 REQUIRED IMPORTED_TARGET libnghttp2)
+pkg_check_modules(IDN2 REQUIRED IMPORTED_TARGET libidn2)
 
 # Put the version in the header file
 configure_file(
@@ -98,6 +99,7 @@ target_link_libraries(${PROJECT_NAME}
         ${MAGPIE_LIBRARIES}
         ${SNAPLOGGER_LIBRARIES}
         PkgConfig::NGHTTP2
+        PkgConfig::IDN2
 )
 
 set_target_properties(${PROJECT_NAME} PROPERTIES

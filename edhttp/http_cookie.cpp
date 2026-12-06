@@ -51,6 +51,11 @@
 #include    <snapdev/compare_switch_string.h>
 
 
+// idn2
+//
+#include    <idn2.h>
+
+
 // C
 //
 #include    <sys/time.h>
@@ -217,6 +222,13 @@ void http_cookie::set_value(std::string const & value)
  * If you want to support many sub-domains, then you should
  * define the cookie domain as a site parameter instead.
  *
+ * This version expects the \p domain name to be an ASCII version
+ * (or punycode encoded). If you are dealing with user input
+ * (opposed to a `Set-Cookie: ...; domain=<this>`), then look
+ * at using the set_utf8_domain() instead. That other function
+ * converts the parameter to a punycode (all ASCII) version first
+ * then calls this function with the result.
+ *
  * \note
  * Using the wrong domain name does nothing as the browser
  * ignores cookies with wrong domain names.
@@ -230,6 +242,7 @@ void http_cookie::set_domain(std::string domain)
     if(domain.empty())
     {
         f_domain.clear();
+        set_host_only();
         return;
     }
 
@@ -241,15 +254,79 @@ void http_cookie::set_domain(std::string domain)
     {
         throw cookie_parse_exception("the domain of a cookie cannot just be \".\".");
     }
+    if(domain[0] == '.')
+    {
+        throw cookie_parse_exception("the domain of a cookie cannot start with more than one \".\".");
+    }
+    if(domain.length() > 253)
+    {
+        throw cookie_parse_exception("a domain name cannot be more than 253 characters total.");
+    }
+
+    // domains are used in the cookie jar and need to be all lowercase
+    // we can also verify a few things as we're at it
+    //
+    int previous_character('\0');
+    std::size_t label_start(0);
+    for(std::size_t i(0); i < domain.length(); ++i)
+    {
+        int c(static_cast<unsigned char>(domain[i]));
+        if(c >= 'A' && c <= 'Z')
+        {
+            domain[i] |= 0x20;
+        }
+        else
+        {
+            if((c < 'a' || c > 'z')
+            && (c < '0' || c > '9')
+            && c != '.' && c != '-' && c != '_')
+            {
+                throw cookie_parse_exception("the domain of a cookie must only include domain name compatible characters.");
+            }
+        }
+
+        if(c == '.')
+        {
+            if(previous_character == '-')
+            {
+                throw cookie_parse_exception("a domain name segment cannot end with a \"-\".");
+            }
+            if(i - label_start > 63)
+            {
+                throw cookie_parse_exception("a domain name segment cannot be more than 63 characters long.");
+            }
+            label_start = i + 1;
+        }
+        else if(c == '-')
+        {
+            if(i == label_start)
+            {
+                throw cookie_parse_exception("a domain name segment cannot start with a \"-\".");
+            }
+            if(i - label_start == 3
+            && previous_character == '-'
+            && (domain[label_start] != 'x' || domain[label_start + 1] != 'n'))
+            {
+                throw cookie_parse_exception("a domain name segment cannot have two \"--\" in a row at position 3 and 4 which doesn't start with \"xn--\".");
+            }
+        }
+        previous_character = c;
+    }
+    // note: verifying the last segment length is not required since we are
+    //       about to call the tld() function which has no TLD that long
 
     // test special domains first (such as localhost)
     //
-    if(is_accepted_domain(domain))
+    bool const system_domain(is_accepted_domain(domain));
+    set_host_only(system_domain);
+    if(!system_domain)
     {
-        set_host_only();
-    }
-    else
-    {
+        // TODO: this won't work with international TLDs because we call
+        //       tld() with punycode domain here; so we need to somehow
+        //       fix that in tld() and have a choice there, I think. That
+        //       is, have two sets of TLDs, one which is punycode and one
+        //       which is UTF-8
+        //
         tld_info info;
         char const * fd(domain.c_str());
         tld_result const r(::tld(fd, &info));
@@ -259,26 +336,24 @@ void http_cookie::set_domain(std::string domain)
 
             // the URI is invalid or it doesn't end with a known TLD
             //
-            throw cookie_parse_exception("invalid domain name.");
+            throw cookie_parse_exception("invalid domain name (unknown TLD).");
         }
     }
 
-    // TBD: is the tld() call above sufficient and we can drop this for()
-    //      loop altogether? (I think it is, let's write a test?)
-    //
-    //for(std::size_t i(0); i < max_len; ++i)
-    //{
-    //    char c(domain[i]);
-    //    if((c < 'A' || c > 'Z')
-    //    && (c < 'a' || c > 'z')
-    //    && (c < '0' || c > '9')
-    //    && c != '.' && c != '-' && c != '_')
-    //    {
-    //        throw cookie_parse_exception("the domain of a cookie must only include domain name compatible characters.");
-    //    }
-    //}
-
     f_domain = domain;
+}
+
+
+void http_cookie::set_utf8_domain(std::string const & utf8_domain)
+{
+    char * raw_ascii(nullptr);
+    int const r(idn2_to_ascii_8z(utf8_domain.c_str(), &raw_ascii, IDN2_NONTRANSITIONAL | IDN2_NFC_INPUT));
+    std::unique_ptr<char, decltype(&idn2_free)> ascii_guard(raw_ascii, &idn2_free);
+    if(r != IDN2_OK || raw_ascii == nullptr)
+    {
+        throw cookie_parse_exception("domain name includes invalid characters.");
+    }
+    set_domain(raw_ascii);
 }
 
 
@@ -705,6 +780,7 @@ cookie_validity_t http_cookie::validate() const
     //
     if(f_domain.empty() || f_path.empty())
     {
+        f_error_messages = "cookies domain or path is empty.\n";
         return cookie_validity_t::COOKIE_VALIDITY_INCOMPLETE;
     }
 
@@ -805,18 +881,55 @@ time_t http_cookie::get_expires() const
 }
 
 
-/** \brief Get the cookie domain information.
+/** \brief Get the cookie domain name.
  *
- * This function retreives the current domain information of the cookie.
- * In general the domain is equal to the website key.
+ * This function retrieves the current domain name defined in the cookie.
+ * In general the domain is equal to the website domain name, although it
+ * may have less sub-domains than the page being visited.
+ *
+ * \warning
+ * The domain name may be UTF-8. This function returns the punycode. If
+ * you need the UTF-8 version, make sure to use the get_utf8_domain()
+ * function instead.
  *
  * \return The domain defined in this cookie.
  *
- * \sa set_domain();
+ * \sa set_domain()
+ * \sa get_utf8_domain()
  */
 std::string const & http_cookie::get_domain() const
 {
     return f_domain;
+}
+
+
+/** \brief Retrieve the user version of the domain name.
+ *
+ * This function transforms a domain name from punycode to UTF-8, which
+ * is useful to then show the domain name to the user since punycode
+ * domain names are pretty much unreadable.
+ *
+ * This function works even on non-UTF-8 domain names (example.com).
+ * So you can use it either way.
+ *
+ * \return The UTF-8 version of the domain name.
+ */
+std::string http_cookie::get_utf8_domain() const
+{
+    if(f_domain.empty())
+    {
+        return std::string();
+    }
+
+    char * raw_utf8(nullptr);
+    int const r(idn2_to_unicode_8z8z(f_domain.c_str(), &raw_utf8, 0));
+    std::unique_ptr<char, decltype(&idn2_free)> ascii_guard(raw_utf8, &idn2_free);
+    if(r != IDN2_OK || raw_utf8 == nullptr)
+    {
+        throw cookie_parse_exception("domain name could not be converted to UTF-8.");
+    }
+
+    return raw_utf8;
 }
 
 
@@ -1171,7 +1284,7 @@ bool http_cookie::key_match(std::string const & name, std::string const & domain
  *
  * \return false if the parsing generated errors; true if it worked as expected.
  */
-bool http_cookie::from_http_header(std::string const & header)
+bool http_cookie::from_set_cookie_header(std::string const & header)
 {
     // do not change the name of a cookie
     //
@@ -1390,7 +1503,7 @@ std::string http_cookie::to_set_cookie_header() const
 {
     // make sure the cookie is considered valid before generating a Set-Cookie
     //
-    if(validate() != cookie_validity_t::COOKIE_VALIDITY_VALID)
+    if(validate() == cookie_validity_t::COOKIE_VALIDITY_INVALID)
     {
         return std::string();
     }
@@ -1398,7 +1511,7 @@ std::string http_cookie::to_set_cookie_header() const
     // Note: the name was already checked for invalid characters
     //
     std::string result(g_name_edhttp_field_set_cookie);
-    result += ':';
+    result += ": ";
     result += f_name;
     result += '=';
     result += f_value;

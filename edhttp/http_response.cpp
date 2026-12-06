@@ -446,7 +446,7 @@ std::cerr << "--- add header \"" << name << "\" = \"" << value << "\"\n";
     {
 std::cerr << "--- found a set-cookie....\n";
         http_cookie::pointer_t cookie(std::make_shared<http_cookie>());
-        if(cookie->from_http_header(value))
+        if(cookie->from_set_cookie_header(value))
         {
             // we ignore the returned value, if the add fails, the cookie
             // is ignored which is a valid behavior in HTTP; also the

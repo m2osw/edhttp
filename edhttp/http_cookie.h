@@ -73,6 +73,7 @@ public:
     void                set_value(std::string const & value);
     void                set_same_site(http_same_site_t same_site);
     void                set_domain(std::string domain);
+    void                set_utf8_domain(std::string const & utf8_domain);
     void                set_path(std::string const & path);
     void                encode_and_set_path(std::string raw_path);
     void                set_delete();
@@ -93,6 +94,7 @@ public:
     http_cookie_type_t  get_type() const;
     http_same_site_t    get_same_site() const;
     std::string const & get_domain() const;
+    std::string         get_utf8_domain() const;
     std::string const & get_path() const;
     std::string         get_path_and_decode() const;
     time_t              get_expires() const;
@@ -106,7 +108,7 @@ public:
 
     bool                key_exact_match(std::string const & name, std::string const & domain, std::string const & path);
     bool                key_match(std::string const & name, std::string const & domain, std::string const & path);
-    bool                from_http_header(std::string const & header);
+    bool                from_set_cookie_header(std::string const & header);
     std::string         to_set_cookie_header() const;
 
     static bool         is_valid_value(std::string const & value, bool strict);
@@ -121,7 +123,7 @@ private:
     bool                f_partitioned = false;          // whether third party cookies get partitioned
     bool                f_secure = false;               // only valid on HTTPS
     bool                f_http_only = false;            // JavaScript cannot access this cookie
-    bool                f_host_only = false;            // can only be sent back to f_domain exactly (no sub-domain)
+    bool                f_host_only = true;             // cookie only applies to f_domain exactly (no sub-domains)
     time_t              f_created_on = 0;
     time_t              f_last_accessed_on = 0;
     mutable std::string f_error_messages = std::string();
