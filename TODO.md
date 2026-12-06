@@ -5,7 +5,19 @@
   - there are several modes for reading streams and that applies to HTTP/1.1,
     HTTP/2, and HTTP/3 and all need to be taken in account
 * Add Brotli compression (enhanced LZ77 by Google "br" encoder/decoder)
-* Remove duplicated code for time related convertions/tests (mktime, LEAP).
+* Review the code and remove many of the exceptions
+  - we have to deal with a lot of remote data as a client or a server and
+    invalid data would be easy to send to the library and make the entire
+    software crash;
+  - instead we should use return true/false or whatever is adapted
+  - or use std::optional<> and if `has_value()` is false, that's your signal
+  - still keep exceptions for when the programmer sets data in a class (so
+    the set_...() functions, in general) so that way programmers can quickly
+    detect issues when sending invalid data around
+* Look at supporting the server wide OPTIONS and CONNECT methods
+  - the OPTIONS makes use of `"*"` as the path
+  - the CONNECT does not pass a path parameter at all in HTTP/2 and HTTP/3
+* Remove duplicated code for time related conversions/tests (mktime, LEAP).
 * Look into supporting all http protocols: HTTP/HTTPS/HTTP2/HTTP3 (libhttp2?)
   - for HTTP/3, the Google library is probably best (quiche)
   - for HTTP/2, there is a library similar to quiche (i.e. just a state machine

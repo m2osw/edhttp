@@ -20,6 +20,7 @@
 // C++
 //
 #include    <cstdint>
+#include    <memory>
 #include    <string>
 #include    <vector>
 
@@ -51,37 +52,62 @@ enum class http_same_site_t
 };
 
 
+enum class cookie_validity_t
+{
+    COOKIE_VALIDITY_VALID,
+    COOKIE_VALIDITY_INCOMPLETE,
+    COOKIE_VALIDITY_INVALID
+};
+
+
 class http_cookie
 {
 public:
-    typedef std::vector<http_cookie>        vector_t;
+    typedef std::shared_ptr<http_cookie>    pointer_t;
+    typedef std::vector<pointer_t>          vector_t;
 
-                        http_cookie(); // for std::map to work; DO NOT USE!
+                        http_cookie();
                         http_cookie(std::string const & name, std::string const & value = "");
 
+    void                reset();
     void                set_value(std::string const & value);
     void                set_same_site(http_same_site_t same_site);
     void                set_domain(std::string domain);
     void                set_path(std::string const & path);
+    void                encode_and_set_path(std::string raw_path);
     void                set_delete();
     void                set_session();
-    void                set_expire(std::string const & date_time);
-    void                set_expire_in(std::int64_t seconds);
+    void                set_expires(std::string const & date_time);
+    void                set_expires(time_t date_time);
+    void                set_expires_in(std::int64_t seconds);
+    void                set_partitioned(bool paritioned = true);
     void                set_secure(bool secure = true);
     void                set_http_only(bool http_only = true);
+    void                set_host_only(bool host_only = true);
+    void                set_created_on(time_t t);
+    void                update_last_accessed_on();
 
+    cookie_validity_t   validate() const;
     std::string const & get_name() const;
     std::string const & get_value() const;
     http_cookie_type_t  get_type() const;
     http_same_site_t    get_same_site() const;
     std::string const & get_domain() const;
     std::string const & get_path() const;
-    time_t              get_expire() const;
+    std::string         get_path_and_decode() const;
+    time_t              get_expires() const;
+    bool                get_partitioned() const;
     bool                get_secure() const;
     bool                get_http_only() const;
+    bool                get_host_only() const;
+    time_t              get_created_on() const;
+    time_t              get_last_accessed_on() const;
+    std::string const & get_error_messages() const;
 
-    static http_cookie  from_http_header(std::string const & header);
-    std::string         to_http_header() const;
+    bool                key_exact_match(std::string const & name, std::string const & domain, std::string const & path);
+    bool                key_match(std::string const & name, std::string const & domain, std::string const & path);
+    bool                from_http_header(std::string const & header);
+    std::string         to_set_cookie_header() const;
 
     static bool         is_valid_value(std::string const & value, bool strict);
 
@@ -90,11 +116,19 @@ private:
     std::string         f_value = std::string();        // the cookie value (binary buffer)
     std::string         f_domain = std::string();       // domain for which the cookie is valid
     std::string         f_path = std::string();         // path under which the cookie is valid
-    time_t              f_expire = -1;                  // when to expire the cookie (if null, session, if past delete)
+    time_t              f_expires = -1;                 // when to expire the cookie (if null, session, if past delete)
     http_same_site_t    f_same_site = http_same_site_t::HTTP_SAME_SITE_UNKNOWN;
+    bool                f_partitioned = false;          // whether third party cookies get partitioned
     bool                f_secure = false;               // only valid on HTTPS
     bool                f_http_only = false;            // JavaScript cannot access this cookie
+    bool                f_host_only = false;            // can only be sent back to f_domain exactly (no sub-domain)
+    time_t              f_created_on = 0;
+    time_t              f_last_accessed_on = 0;
+    mutable std::string f_error_messages = std::string();
 };
+
+
+std::string to_cookie_header(http_cookie::vector_t const & cookies);
 
 
 

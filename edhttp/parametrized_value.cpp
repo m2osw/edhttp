@@ -37,6 +37,7 @@
 
 // snapdev
 //
+#include    <snapdev/to_lower.h>
 #include    <snapdev/trim_string.h>
 
 
@@ -95,6 +96,37 @@ void parametrized_value::set_name(std::string const & name)
 }
 
 
+/** \brief Whether the value was set.
+ *
+ * This function returns true if the value was set. Note that a value gets
+ * set if the input looks like `name=value` and not set if it looks like
+ * `name`. If you need to know whether it is one or the other, make sure
+ * to call this function before the get_value() since an empty value
+ * is a valid value.
+ *
+ * \note
+ * Obviously, if an empty value is not allowed for that specific parameter
+ * (i.e. in `expires=<date>` the date cannot be an empty string), then this
+ * call is not required.
+ *
+ * \warning
+ * This only applies to the main value of a parametrized value, not its
+ * parameters. For the parameters, the value is an
+ * `std::optional<std::string>` so you can use the has_value() function
+ * of the optional instead.
+ *
+ * \return The value of this part of the string.
+ *
+ * \sa get_value()
+ * \sa set_value()
+ * \sa unset_value()
+ */
+bool parametrized_value::has_value() const
+{
+    return f_has_value;
+}
+
+
 /** \brief Retrieve the value of this part.
  *
  * By default, a part is not expected to include a value, but there
@@ -109,6 +141,10 @@ void parametrized_value::set_name(std::string const & name)
  * as "false").
  *
  * \return The value of this part of the string.
+ *
+ * \sa has_value()
+ * \sa set_value()
+ * \sa unset_value()
  */
 std::string const & parametrized_value::get_value() const
 {
@@ -126,10 +162,32 @@ std::string const & parametrized_value::get_value() const
  * by an equal sign.
  *
  * \param[in] value  The new value of this part.
+ *
+ * \sa has_value()
+ * \sa get_value()
+ * \sa unset_value()
  */
 void parametrized_value::set_value(std::string const & value)
 {
+    f_has_value = true;
     f_value = value;
+}
+
+
+/** \brief Unset the value.
+ *
+ * After one set_value() call, the value is considered set even if empty.
+ * This call resets the value to empty and marks it as unset.
+ *
+ * \sa has_value()
+ * \sa get_value()
+ * \sa set_value()
+ */
+void parametrized_value::unset_value()
+{
+    f_has_value = false;
+    f_value.clear();
+    f_value.shrink_to_fit();
 }
 
 
@@ -172,6 +230,21 @@ void parametrized_value::set_level(parametrized_value::level_t const level)
 }
 
 
+/** \brief Return a reference to the map of parameters.
+ *
+ * This function gives you access to the entire list of parameters defined
+ * in this parametrized value. This is a map of name / value. there is always
+ * a name, the value is, however, optional.
+ *
+ * \return A constant reference to the map of parameters of the parametrized
+ *         value.
+ */
+parametrized_value::parameters_t const & parametrized_value::get_parameters() const
+{
+    return f_params;
+}
+
+
 /** \brief Return true if the named parameter is defined.
  *
  * Note that in many cases a parameter is just a name without a value.
@@ -185,7 +258,19 @@ void parametrized_value::set_level(parametrized_value::level_t const level)
  */
 bool parametrized_value::has_parameter(std::string const & name) const
 {
-    return f_param.contains(name);
+    return f_params.contains(snapdev::to_lower(name));
+}
+
+
+bool parametrized_value::parameter_has_value(std::string const & name) const
+{
+    auto const it(f_params.find(snapdev::to_lower(name)));
+    if(it == f_params.end())
+    {
+        return false;
+    }
+
+    return it->second.has_value();
 }
 
 
@@ -203,27 +288,32 @@ bool parametrized_value::has_parameter(std::string const & name) const
  */
 std::string parametrized_value::get_parameter(std::string const & name) const
 {
-    auto const it(f_param.find(name));
-    if(it == f_param.end())
+    auto const it(f_params.find(snapdev::to_lower(name)));
+    if(it == f_params.end())
     {
         return std::string();
     }
-    return it->second;
+    if(it->second.has_value())
+    {
+        return it->second.value();
+    }
+    return std::string();
 }
 
 
 bool parametrized_value::get_parameter_as_integer(std::string const & name, std::int64_t & result) const
 {
-    auto const it(f_param.find(name));
-    if(it == f_param.end()
-    || it->second.empty())
+    auto const it(f_params.find(snapdev::to_lower(name)));
+    if(it == f_params.end()
+    || !it->second.has_value()
+    || it->second.value().empty())
     {
         return false;
     }
 
     errno = 0;
     char * end(nullptr);
-    std::int64_t const v(strtol(it->second.c_str(), &end, 10));
+    std::int64_t const v(strtol(it->second.value().c_str(), &end, 10));
     if((v == -1 && errno != 0)
     || (end != nullptr && *end != '\0'))
     {
@@ -237,16 +327,17 @@ bool parametrized_value::get_parameter_as_integer(std::string const & name, std:
 
 bool parametrized_value::get_parameter_as_floating_point(std::string const & name, double & result) const
 {
-    auto const it(f_param.find(name));
-    if(it == f_param.end()
-    || it->second.empty())
+    auto const it(f_params.find(snapdev::to_lower(name)));
+    if(it == f_params.end()
+    || !it->second.has_value()
+    || it->second.value().empty())
     {
         return false;
     }
 
     errno = 0;
     char * end(nullptr);
-    double const v(strtod(it->second.c_str(), &end));
+    double const v(strtod(it->second.value().c_str(), &end));
     if(( /*v == 0.0 &&*/ errno != 0)
     || (end != nullptr && *end != '\0'))
     {
@@ -276,11 +367,12 @@ bool parametrized_value::get_parameter_as_floating_point(std::string const & nam
  */
 void parametrized_value::add_parameter(std::string const & name, std::string const & value)
 {
-    f_param[name] = value;
+    f_params[snapdev::to_lower(name)] = value;
 
     // automatically handle parameters we understand
     //
-    if(name == "q")
+    if(name == "q"
+    || name == "Q")
     {
         // qvalue: ( "0" [ "." *3DIGIT ] ) / ( "1" [ "." *3"0" ] )
         //
@@ -298,6 +390,12 @@ void parametrized_value::add_parameter(std::string const & name, std::string con
             }
         }
     }
+}
+
+
+void parametrized_value::add_parameter_without_value(std::string const & name)
+{
+    f_params[snapdev::to_lower(name)] = std::optional<std::string>();
 }
 
 
@@ -332,21 +430,22 @@ std::string parametrized_value::to_string() const
         }
     }
 
-    for(auto const & it : f_param)
+    for(auto const & it : f_params)
     {
         result += "; ";
         result += it.first;
-        if(!it.second.empty())
+        if(it.second.has_value()
+        && !it.second.value().empty())
         {
             result += '=';
 
-            if(is_token(it.second))
+            if(is_token(it.second.value()))
             {
-                result += it.second;
+                result += it.second.value();
             }
             else
             {
-                result += qvalue(it.second);
+                result += qvalue(it.second.value());
             }
         }
     }

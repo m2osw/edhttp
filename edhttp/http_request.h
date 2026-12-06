@@ -83,6 +83,7 @@ public:
     std::string                 get_agent_name() const;
     std::string                 get_method() const;
     std::string                 get_path() const;
+    std::string                 get_full_path() const;
     std::string                 get_header(std::string const & name) const;
     header_t const &            get_headers() const;
     std::string                 get_post(std::string const & name) const;

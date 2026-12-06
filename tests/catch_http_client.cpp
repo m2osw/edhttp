@@ -30,6 +30,7 @@
 //
 #include    <edhttp/http_client_connection.h>
 
+#include    <edhttp/http_cache.h>
 #include    <edhttp/exception.h>
 
 
@@ -206,7 +207,7 @@ std::cerr << "--- read [" << libutf8::to_visible_ascii(std::string(buf, r)) << "
     snapdev::timespec_ex const date(snapdev::now());
     ss << "date:" << date.to_string("%a, %d %b %Y %H:%M:%S GMT") << "\r\n";
     ss << "set-cookie:user-id=secret;domain=localhost;path=/;secure;httponly\r\n";
-    ss << "svc-alt:h2=\":4003\";ma=3600\r\n";
+    ss << "alt-svc:h2=\":4003\";ma=3600\r\n";
     ss << "\r\n";
     ss << "<html><head><title>It worked</title></head><body><p>It finally worked.</p></body></html>";
     std::string const response(ss.str());
@@ -249,19 +250,21 @@ bool response_handler::verify_response(edhttp::http_response::pointer_t response
     CATCH_REQUIRE(response->get_reason_phrase() == "OK");
     CATCH_REQUIRE(response->has_header("Content-Length"));
     CATCH_REQUIRE(response->get_header("content-length") == "88");
-    CATCH_REQUIRE(response->get_header("svc-alt") == "h2=\":4003\";ma=3600");
+    CATCH_REQUIRE(response->has_header("ALT-SVC"));
+    CATCH_REQUIRE(response->get_header("alt-svc") == "h2=\":4003\";ma=3600");
 
-    edhttp::http_cookie const * cookie(response->get_cookie("user-id"));
-    CATCH_REQUIRE(cookie != nullptr);
-    CATCH_REQUIRE(cookie->get_name() == "user-id");
-    CATCH_REQUIRE(cookie->get_value() == "secret");
-    CATCH_REQUIRE(cookie->get_type() == edhttp::http_cookie_type_t::HTTP_COOKIE_TYPE_SESSION);
-    CATCH_REQUIRE(cookie->get_same_site() == edhttp::http_same_site_t::HTTP_SAME_SITE_UNKNOWN);
-    CATCH_REQUIRE(cookie->get_domain() == "localhost");
-    CATCH_REQUIRE(cookie->get_path() == "/");
-    CATCH_REQUIRE(cookie->get_expire() == -1); // no expire means -1 -- also meaning that's a session cookie which disappear once done
-    CATCH_REQUIRE(cookie->get_secure());
-    CATCH_REQUIRE(cookie->get_http_only());
+    edhttp::http_cookie::vector_t cookies(edhttp::cache::cookie_jar::get("user-id", "localhost", "/"));
+    CATCH_REQUIRE(cookies.size() == 1);
+std::cerr << "--- so we have exactly one item? " << cookies.size() << "\n";
+    CATCH_REQUIRE(cookies[0]->get_name() == "user-id");
+    CATCH_REQUIRE(cookies[0]->get_value() == "secret");
+    CATCH_REQUIRE(cookies[0]->get_type() == edhttp::http_cookie_type_t::HTTP_COOKIE_TYPE_SESSION);
+    CATCH_REQUIRE(cookies[0]->get_same_site() == edhttp::http_same_site_t::HTTP_SAME_SITE_UNKNOWN);
+    CATCH_REQUIRE(cookies[0]->get_domain() == "localhost");
+    CATCH_REQUIRE(cookies[0]->get_path() == "/");
+    CATCH_REQUIRE(cookies[0]->get_expires() == -1); // no expiration is represented by -1 -- also meaning that's a session cookie which disappear once done
+    CATCH_REQUIRE(cookies[0]->get_secure());
+    CATCH_REQUIRE(cookies[0]->get_http_only());
 
     edhttp::buffer_t const & body(response->get_response());
     std::string const s(reinterpret_cast<char const *>(body.data()), body.size());

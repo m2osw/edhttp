@@ -331,6 +331,12 @@ std::string http_request::get_method() const
 
 std::string http_request::get_path() const
 {
+    return '/' + f_uri.path();
+}
+
+
+std::string http_request::get_full_path() const
+{
     std::string path("/");
     path += f_uri.path();
 
@@ -404,7 +410,7 @@ std::string http_request::get_request(bool keep_alive) const
     if(f_has_attachment)
     {
         request << (f_method.empty() ? g_name_edhttp_method_post : f_method.c_str())
-                << ' ' << get_path() << ' ' << g_name_edhttp_http_1_1 << "\r\n";
+                << ' ' << get_full_path() << ' ' << g_name_edhttp_http_1_1 << "\r\n";
 
         throw not_implemented("http_client_server.cpp:get_request(): attachments not supported yet");
     }
@@ -414,7 +420,7 @@ std::string http_request::get_request(bool keep_alive) const
         //       a GET and a query string
         //
         request << (f_method.empty() ? g_name_edhttp_method_post : f_method.c_str())
-                << ' ' << get_path() << ' ' << g_name_edhttp_http_1_1 << "\r\n";
+                << ' ' << get_full_path() << ' ' << g_name_edhttp_http_1_1 << "\r\n";
         content_type = "application/x-www-form-urlencoded";
 
         for(auto it(f_post.begin()); it != f_post.end(); ++it)
@@ -431,19 +437,19 @@ std::string http_request::get_request(bool keep_alive) const
     else if(f_has_data)
     {
         request << (f_method.empty() ? g_name_edhttp_method_post : f_method.c_str())
-                << ' ' << get_path() << ' ' << g_name_edhttp_http_1_1 << "\r\n";
+                << ' ' << get_full_path() << ' ' << g_name_edhttp_http_1_1 << "\r\n";
         body = f_body;
     }
     else if(f_has_body)
     {
         request << (f_method.empty() ? g_name_edhttp_method_get : f_method.c_str())
-                << ' ' << get_path() << ' ' << g_name_edhttp_http_1_1 << "\r\n";
+                << ' ' << get_full_path() << ' ' << g_name_edhttp_http_1_1 << "\r\n";
         body = f_body;
     }
     else
     {
         request << (f_method.empty() ? g_name_edhttp_method_get : f_method.c_str())
-                << ' ' << get_path() << ' ' << g_name_edhttp_http_1_1 << "\r\n";
+                << ' ' << get_full_path() << ' ' << g_name_edhttp_http_1_1 << "\r\n";
         // body is empty by default
         //body = "";
     }
@@ -517,12 +523,18 @@ std::string http_request::get_request(bool keep_alive) const
         << "\r\n";
 
     // Content-Length is the size of the body
+    // it should not be included if the body is empty
     //
-    request
-        << g_name_edhttp_field_content_length
-        << ": "
-        << body.length()
-        << "\r\n\r\n";
+    if(body.length() > 0)
+    {
+        request
+            << g_name_edhttp_field_content_length
+            << ": "
+            << body.length()
+            << "\r\n";
+    }
+
+    request << "\r\n";
 
     // TBD: will this work if 'body' includes a '\0'?
     //
@@ -720,7 +732,9 @@ void http_request::set_path(std::string const & path)
  *
  * Some headers are not defined using this function. For example, cookies
  * are defined in a different way, especially because they require one
- * header per cookie (`Set-Cookie: <name>=<value>; ...`).
+ * header per cookie on the server side (`Set-Cookie: \<name>=\<value>; ...`)
+ * and a list which is semi-colon separated on the client
+ * (`Cookie: \<name1>=\<value1>; \<name2>=\<value2>; ...`).
  *
  * \param[in] name  The name of the header to set.
  * \param[in] value  The value of the header.

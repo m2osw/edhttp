@@ -1152,7 +1152,7 @@ void http_tcp_client_connection::send_h2_request(
         , method.length()
         , NGHTTP2_NV_FLAG_NO_COPY_NAME);
 
-    std::string const path(request->get_path());
+    std::string const path(request->get_full_path()); // path + query string
     headers.emplace_back(
           const_cast<std::uint8_t *>(reinterpret_cast<uint8_t const *>(g_name_edhttp_field_h2_path))
         , const_cast<std::uint8_t *>(reinterpret_cast<uint8_t const *>(path.c_str()))

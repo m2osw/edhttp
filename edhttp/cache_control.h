@@ -36,10 +36,10 @@ public:
     typedef std::set<std::string>   fields_t;
     typedef std::set<std::string>   tags_t;
 
-    // From spec: "HTTP/1.1 servers SHOULD NOT send Expires dates
-    //            more than one year in the future."
+    // From the newer spec, the expiration date should be at the most 400 days
+    // from now so we clamp the dates (in HTTP/1.1 it was 1 year)
     //
-    static std::int64_t const       AGE_MAXIMUM = 365 * 24 * 60 * 60;
+    static std::int64_t const       AGE_MAXIMUM = 400 * 24 * 60 * 60;
     static std::int64_t const       IGNORE_VALUE = -1;
 
                                     cache_control_settings();

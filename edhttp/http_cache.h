@@ -19,6 +19,7 @@
 
 // self
 //
+#include    <edhttp/http_cookie.h>
 #include    <edhttp/http_request.h>
 #include    <edhttp/http_response.h>
 
@@ -44,7 +45,17 @@ http_response::pointer_t    get(http_request::pointer_t request);
 void                        invalidate(http_request::pointer_t request);
 
 
+namespace cookie_jar
+{
 
+
+
+bool                        add(http_cookie::pointer_t cookie, http_request::pointer_t request, bool overwrite = true);
+http_cookie::vector_t       get(std::string const & name, std::string const & domain, std::string const & path);
+
+
+
+} // namespace cookie_jar
 } // namespace cache
 } // namespace edhttp
 // vim: ts=4 sw=4 et

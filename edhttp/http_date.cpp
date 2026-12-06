@@ -34,6 +34,7 @@
 // C++
 //
 #include    <iomanip>
+#include    <iostream>
 #include    <sstream>
 
 
@@ -193,14 +194,6 @@ std::string date_to_string(time_t seconds, date_format_t date_format)
                << std::setw(2) << time_info.tm_sec
                << " +0000";
             return ss.str();
-
-            //return QString("%1 %2 %3 %4:%5:%6 +0000")
-            //    .arg(time_info.tm_mday, 2, 10, QChar('0'))
-            //    .arg(QString::fromLatin1(g_month_name[time_info.tm_mon], 3))
-            //    .arg(time_info.tm_year + 1900, 4, 10, QChar('0'))
-            //    .arg(time_info.tm_hour, 2, 10, QChar('0'))
-            //    .arg(time_info.tm_min, 2, 10, QChar('0'))
-            //    .arg(time_info.tm_sec, 2, 10, QChar('0'));
         }
         break;
 
@@ -228,15 +221,6 @@ std::string date_to_string(time_t seconds, date_format_t date_format)
                << std::setw(2) << time_info.tm_sec
                << " +0000";
             return ss.str();
-
-            //return QString("%1, %2 %3 %4 %5:%6:%7 +0000")
-            //    .arg(QString::fromLatin1(g_week_day_name[time_info.tm_wday], 3))
-            //    .arg(time_info.tm_mday, 2, 10, QChar('0'))
-            //    .arg(QString::fromLatin1(g_month_name[time_info.tm_mon], 3))
-            //    .arg(time_info.tm_year + 1900, 4, 10, QChar('0'))
-            //    .arg(time_info.tm_hour, 2, 10, QChar('0'))
-            //    .arg(time_info.tm_min, 2, 10, QChar('0'))
-            //    .arg(time_info.tm_sec, 2, 10, QChar('0'));
         }
         break;
 
@@ -753,6 +737,7 @@ time_t string_to_date(std::string const & date)
     // now we have a time_info which is fully adjusted except for DST...
     // let's make time
     //
+
     parser.f_time_info.tm_year -= 1900;
     errno = 0;
     return timegm(&parser.f_time_info);

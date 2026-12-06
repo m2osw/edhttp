@@ -72,9 +72,9 @@ public:
     std::string                 get_reason_phrase() const;
     bool                        has_header(token const & name) const;
     std::string                 get_header(token const & name) const;
-    http_cookie const *         get_cookie(std::string const & name) const;
-    http_cookie::vector_t const &
-                                get_cookies() const;
+    //http_cookie const *         get_cookie(std::string const & name) const;
+    //http_cookie::vector_t const &
+    //                            get_cookies() const;
     buffer_t const &            get_response() const;
     std::string                 get_response_as_string() const;
     bool                        is_from_cache() const;
@@ -87,7 +87,6 @@ public:
     void                        set_response_code(http_response_code_t code);
     void                        set_reason_phrase(std::string const & message);
     void                        add_header(token const & name, std::string const & value);
-    void                        add_cookie(http_cookie const & cookie);
     void                        set_response(buffer_t const & response);
     void                        set_response(std::string const & response);
     void                        append_response(buffer_t const & chunk);
@@ -111,7 +110,6 @@ private:
     std::string                 f_reason_phrase = std::string();
     time_t                      f_response_received_date = time_t();
     header_t                    f_headers = header_t();
-    http_cookie::vector_t       f_cookies = http_cookie::vector_t();
     buffer_t                    f_response = buffer_t();
 };
 

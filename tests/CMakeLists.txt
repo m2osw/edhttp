@@ -31,6 +31,7 @@ if(SnapCatch2_FOUND)
         catch_archiver.cpp
         catch_compressor.cpp
         catch_http_client.cpp
+        catch_http_cookie.cpp
         catch_parametrized_value_list.cpp
         catch_token.cpp
         catch_uri.cpp

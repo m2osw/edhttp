@@ -23,6 +23,7 @@
 
 #include    "edhttp/cache_control.h"
 #include    "edhttp/exception.h"
+#include    "edhttp/http_cache.h"
 #include    "edhttp/http_date.h"
 #include    "edhttp/http_request.h"
 #include    "edhttp/names.h"
@@ -31,7 +32,7 @@
 
 // snaplogger
 //
-//#include    <snaplogger/message.h>
+#include    <snaplogger/message.h>
 
 
 // eventdispatcher
@@ -171,29 +172,31 @@ std::string http_response::get_header(token const & name) const
 }
 
 
-http_cookie const * http_response::get_cookie(std::string const & name) const
-{
-    auto it(std::find_if(
-          f_cookies.begin()
-        , f_cookies.end()
-        , [&name](http_cookie const & c)
-        {
-            return c.get_name() == name;
-        }));
-
-    if(it == f_cookies.end())
-    {
-        return nullptr;
-    }
-
-    return &*it;
-}
-
-
-http_cookie::vector_t const & http_response::get_cookies() const
-{
-    return f_cookies;
-}
+// this was moved to the cookie_jar instead
+//
+//http_cookie const * http_response::get_cookie(std::string const & name) const
+//{
+//    auto it(std::find_if(
+//          f_cookies.begin()
+//        , f_cookies.end()
+//        , [&name](http_cookie const & c)
+//        {
+//            return c.get_name() == name;
+//        }));
+//
+//    if(it == f_cookies.end())
+//    {
+//        return nullptr;
+//    }
+//
+//    return &*it;
+//}
+//
+//
+//http_cookie::vector_t const & http_response::get_cookies() const
+//{
+//    return f_cookies;
+//}
 
 
 /** \brief Return the body of the response.
@@ -429,6 +432,7 @@ void http_response::set_reason_phrase(std::string const & message)
 
 void http_response::add_header(token const & name, std::string const & value)
 {
+std::cerr << "--- add header \"" << name << "\" = \"" << value << "\"\n";
     if(!is_token(name))
     {
         throw invalid_token("the name of a header must be a valid token.");
@@ -440,7 +444,29 @@ void http_response::add_header(token const & name, std::string const & value)
 
     if(compare_tokens("set-cookie", name) == 0)
     {
-        add_cookie(http_cookie::from_http_header(value));
+std::cerr << "--- found a set-cookie....\n";
+        http_cookie::pointer_t cookie(std::make_shared<http_cookie>());
+        if(cookie->from_http_header(value))
+        {
+            // we ignore the returned value, if the add fails, the cookie
+            // is ignored which is a valid behavior in HTTP; also the
+            // add() function already logs an error message
+            //
+std::cerr << "--- got cookie \"" << cookie->get_name() << "\"\n";
+            snapdev::NOT_USED(cache::cookie_jar::add(cookie, f_request));
+        }
+        else
+        {
+            std::string const & errmsg(cookie->get_error_messages());
+            SNAP_LOG_ERROR
+                << "cookie value could not be parsed: "
+                << errmsg
+                << " (input was: \""
+                << value
+                << "\")."
+                << SNAP_LOG_SEND;
+std::cerr << "--- cookie parsing failed!!!\n";
+        }
     }
     else if(f_headers.contains(name))
     {
@@ -467,83 +493,6 @@ void http_response::add_header(token const & name, std::string const & value)
     {
         f_headers[name] = value;
     }
-}
-
-
-/** \brief Add a cookie to the HTTP response.
- *
- * This function adds a cookie to the HTTP response but first it makes
- * sure that the cookie is not duplicated.
- *
- * The input cookie gets duplicated in the HTTP response object. So
- * updating it later has no impact to the response itself.
- *
- * If the name of the cookie starts with "__Host-" (case insensitive),
- * then the cookie must have a path defined.
- *
- * \exception duplicate_cookie
- * The unique key used is "name + path + domain". If all three match
- * between an existing cookie and the \p cookie parameter to be added,
- * then the function raises this error.
- *
- * \param[in] cookie  The cookie to be added.
- */
-void http_response::add_cookie(http_cookie const & cookie)
-{
-    // cookies are keyed and need to be unique based on:
-    //  * name
-    //  * path
-    //  * domain
-    //
-    std::string const & name(cookie.get_name());
-    std::string const & path(cookie.get_path());
-    std::string const & domain(cookie.get_domain());
-
-    if(name.length() >= 7
-    && snapdev::compare_upper_starts_with_string<"__HOST-">(name))
-    {
-        if(!snapdev::compare_starts_with_string<"__Host-">(name))
-        {
-            throw invalid_parameter("found __Host-... cookie name prefix with incorrect case.");
-        }
-
-        // the "__Host-..." introducer means we must have a path,
-        // no domain, and the Secure flag
-        //
-        if(path != "/"
-        || !domain.empty()
-        || !cookie.get_secure())
-        {
-            throw invalid_parameter("found an invalid __Host-... cookie.");
-        }
-    }
-    else if(name.length() >= 9
-         && snapdev::compare_upper_starts_with_string<"__SECURE-">(name))
-    {
-        if(!snapdev::compare_starts_with_string<"__Secure-">(name))
-        {
-            throw invalid_parameter("found __Secure-... cookie name prefix with incorrect case.");
-        }
-
-        // the "__Secure-..." introducer means we must have the Secure flag
-        //
-        if(!cookie.get_secure())
-        {
-            throw invalid_parameter("found an invalid __Secure-... cookie.");
-        }
-    }
-
-    for(auto c : f_cookies)
-    {
-        if(c.get_name() == name
-        && c.get_path() == path
-        && c.get_domain() == domain)
-        {
-            throw duplicate_cookie("cookie already exists.");
-        }
-    }
-
-    f_cookies.push_back(cookie);
 }
 
 
@@ -790,6 +739,7 @@ bool http_response::parse_status_line(std::string const & status_line)
  */
 bool http_response::parse_header(std::string const & header)
 {
+std::cerr << "--- parse_header(\"" << header << "\");\n";
     std::string::size_type pos(header.find(':'));
     if(pos == 0
     || pos == std::string::npos)

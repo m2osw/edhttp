@@ -4,7 +4,7 @@ introducer=name
 project=edhttp
 
 [public]
-accepted_characters_cookie="/~:[]@!$&'()*+,;="
+accepted_characters_cookie="/~:[]@!$&'()*+,="
 accepted_characters_value="!#$%&'()*+-./:<=>?@[]^_`{|}~"
 application_www_form_urlencoded="application/x-www-form-urlencoded"
 http_1_1="HTTP/1.1"
@@ -23,6 +23,7 @@ field_content_location=content-location
 field_content_range=content-range
 field_content_transfer_encoding=content-transfer-encoding
 field_content_type=content-type
+field_cookie=cookie
 field_date=date
 field_etag=etag
 field_expires=expires
@@ -61,6 +62,7 @@ param_max_age=Max-Age
 param_modification_date=modification-date
 param_multipart_alternative=multipart/alternative
 param_null=null
+param_partitioned=Partitioned
 param_path=Path
 param_quoted_printable=quoted-printable
 param_secure=Secure

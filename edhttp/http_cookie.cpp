@@ -24,6 +24,7 @@
 #include    "edhttp/exception.h"
 #include    "edhttp/http_date.h"
 #include    "edhttp/names.h"
+#include    "edhttp/parametrized_value_list.h"
 #include    "edhttp/token.h"
 #include    "edhttp/uri.h"
 #include    "edhttp/utils.h"
@@ -32,6 +33,11 @@
 // libutf8
 //
 #include    <libutf8/libutf8.h>
+
+
+// advgetopt
+//
+#include    <advgetopt/validator_integer.h>
 
 
 // libtld
@@ -60,33 +66,11 @@ namespace edhttp
 {
 
 
-namespace
-{
 
-
-
-void safe_comment(std::string & result, std::string const & comment)
-{
-    for(auto const c : comment)
-    {
-        if(c > ' ' && c != '"' && c < 0x7F)
-        {
-            result += c;
-        }
-    }
-}
-
-
-
-} // no name namespace
-
-
-/** \brief Create an invalid cookie (no name).
+/** \brief Create an invalid cookie (without a name).
  *
- * This function creates an invalid cookie. It is here because the QMap
- * implementation requires it. You should not use it otherwise since the
- * f_snap pointer will be set to NULL and is likely going to crash your
- * server.
+ * This function creates an invalid cookie. It is useful to create a
+ * cookie from an HTTP `Set-Cookie: ...` header.
  */
 http_cookie::http_cookie()
 {
@@ -104,6 +88,7 @@ http_cookie::http_cookie()
  *     cookie domain as a site parameter (SNAP_NAME_CORE_COOKIE_DOMAIN).
  * \li A path set to "/".
  * \li No expiration date (i.e. cookie is for this session only, deleted when browser is closed)
+ * \li Not partitioned
  * \li Not secure
  * \li Not limited to HTTP
  *
@@ -134,8 +119,9 @@ http_cookie::http_cookie()
  * \sa set_path()
  * \sa set_delete()
  * \sa set_session()
- * \sa set_expire()
- * \sa set_expire_in()
+ * \sa set_expires()
+ * \sa set_expires_in()
+ * \sa set_partitioned()
  * \sa set_secure()
  * \sa set_http_only()
  * \sa set_comment()
@@ -171,16 +157,42 @@ http_cookie::http_cookie(std::string const & name, std::string const & value)
 }
 
 
+/** \brief Reset the cookie to its default value.
+ *
+ * This function resets the cookie to its default value except for the name,
+ * the value, and the path which gets reset to "/" if the name is not empty.
+ * All the other values are reset to their default.
+ */
+void http_cookie::reset()
+{
+    std::string name;
+    std::string value;
+
+    std::swap(name, f_name);
+    std::swap(value, f_value);
+
+    *this = http_cookie();
+
+    std::swap(name, f_name);
+    std::swap(value, f_value);
+    if(!f_name.empty())
+    {
+        f_path = "/";
+    }
+}
+
+
 /** \brief Set the value of the cookie.
  *
  * This function allows you to change the value of the cookie.
  * By default it is set to an empty string unless you define
  * the value in the constructor.
  *
- * The value is encoded using the usual urlencode mechanism
- * as to avoid problems with controls and other data.
+ * The value cannot include controls, spaces, quotes, commas, semicolons,
+ * backslash characters, or UTF-8 characters.
  *
- * The string can include absolute any bytes.
+ * \note
+ * A value we receive from another system may inlcude such invalid characters.
  *
  * \param[in] value  The new value of the cookie.
  */
@@ -191,18 +203,7 @@ void http_cookie::set_value(std::string const & value)
         throw cookie_parse_exception("cookie value cannot include special characters, double quotes, ';', or spaces (1).");
     }
 
-    if(!value.empty()
-    && value.front() == ' ' || value.front() == '\t'
-    || value.back() == ' ' || value.back() == '\t')
-    {
-        // without the quote, the whitespaces would be removed
-        //
-        f_value = '"' + value + '"';
-    }
-    else
-    {
-        f_value = value;
-    }
+    f_value = value;
 }
 
 
@@ -232,26 +233,30 @@ void http_cookie::set_domain(std::string domain)
         return;
     }
 
-    std::size_t max_len(domain.length());
-    if(max_len > 0 && domain[0] == '.')
+    if(domain[0] == '.')
     {
         domain.erase(0, 1);
-        max_len = domain.length();
     }
-    if(max_len == 0)
+    if(domain.empty())
     {
         throw cookie_parse_exception("the domain of a cookie cannot just be \".\".");
     }
 
     // test special domains first (such as localhost)
     //
-    if(!is_accepted_domain(domain))
+    if(is_accepted_domain(domain))
+    {
+        set_host_only();
+    }
+    else
     {
         tld_info info;
         char const * fd(domain.c_str());
         tld_result const r(::tld(fd, &info));
         if(r != TLD_RESULT_SUCCESS)
         {
+            // TODO: add support for IP addresses
+
             // the URI is invalid or it doesn't end with a known TLD
             //
             throw cookie_parse_exception("invalid domain name.");
@@ -281,24 +286,96 @@ void http_cookie::set_domain(std::string domain)
  *
  * By default the cookie is setup to be viewed everywhere (i.e. the path
  * is set to "/".) To constrain the cookie to a section of a website
- * set the path to that section here.
+ * set the path to that section.
  *
  * This can be useful to setup a secure cookie so administrators can
  * get a special cookie that really only works in the administrative
- * part of the website.
+ * part of the website (i.e. "/admin").
+ *
+ * The value must be ASCII only. If your paths may include UTF-8 characters,
+ * then you must URL escape them using %XX notation. Use the
+ * encode_and_set_path() function if you want to let the http_cookie
+ * object do the work for you.
+ *
+ * The cookie path is kept encoded because the matching key of cookies
+ * in the cookie jar requires the path to remain encoded.
+ *
+ * \note
+ * It is possible to set the path to the empty string. When a server
+ * creates a cookie, its path is set to "/" by default. This is different
+ * from using "" in that, without a path specified, the Set-Cookie does
+ * not include that parameter and the client is expected to use the
+ * default path which is the same as the path in the request URI.
  *
  * \param[in] path  The new cookie path.
  *
- * \sa get_path();
+ * \sa get_path()
+ * \sa encode_and_set_path()
  */
 void http_cookie::set_path(std::string const & path)
 {
-    if(!libutf8::is_valid_utf8(path))
+    if(!path.empty() && path[0] != '/')
     {
-        throw cookie_parse_exception("the path of a cookie must only include ASCII characters except controls, ',' and ';'.");
+        throw cookie_parse_exception("the path of a cookie must start with a '/' character.");
+    }
+
+    if(!libutf8::is_valid_ascii(path, false)
+    || path.find(';') != std::string::npos)
+    {
+        throw cookie_parse_exception("the path of a cookie must only include ASCII characters except controls and ';'.");
     }
 
     f_path = path;
+}
+
+
+/** \brief Encode and then set the path.
+ *
+ * The path of a cookie must be valid ASCII, no control characters and
+ * no ';'. Also, many other characters get encoded by default, for all
+ * sorts of safety reasons (such as the double quote (") character).
+ *
+ * This function takes care of that for you.
+ *
+ * Further, it replaces any '\\' character with '/'.
+ *
+ * Once \p raw_path was encoded, the function calls set_path() directly.
+ *
+ * \exception invalid_parameter
+ * Even encoded paths cannot include control characters. This exception
+ * is raised if a control character is found in the string.
+ *
+ * \param[in] raw_path  The path without encoding.
+ *
+ * \sa set_path()
+ */
+void http_cookie::encode_and_set_path(std::string raw_path)
+{
+    // first make sure the input does not include controls
+    // and replace any '\' with a '/'
+    //
+    signed char has_utf8(0);
+    for(auto & c : raw_path)
+    {
+        if(static_cast<unsigned char>(c) < 0x20 || c == 0x7F)
+        {
+            throw invalid_path("a cookie path cannot contain C0 control characters.");
+        }
+        has_utf8 |= c;
+        if(c == '\\')
+        {
+            c = '/';
+        }
+    }
+    if(has_utf8 < 0)
+    {
+        if(!libutf8::is_valid_utf8(raw_path, false))
+        {
+            throw invalid_path("this cookie path includes invalid UTF-8 character sequences.");
+        }
+    }
+
+    set_path(urlencode(raw_path, g_name_edhttp_accepted_characters_cookie));
 }
 
 
@@ -316,7 +393,7 @@ void http_cookie::set_delete()
 {
     // January 1, 1970 00:00:00 is represented as 0
     //
-    f_expire = 0;
+    f_expires = 0;
 }
 
 
@@ -331,7 +408,7 @@ void http_cookie::set_delete()
  * to use this form of cookie.
  *
  * \sa set_delete();
- * \sa set_expire();
+ * \sa set_expires();
  * \sa get_type();
  */
 void http_cookie::set_session()
@@ -339,7 +416,7 @@ void http_cookie::set_session()
     // invalid expiration date; will not be included which makes the cookie
     // a session cookie (deleted when the window is closed)
     //
-    f_expire = -1;
+    f_expires = -1;
 }
 
 
@@ -347,7 +424,7 @@ void http_cookie::set_session()
  *
  * This function changes the expiration date to the specified date and time.
  *
- * In most cases, it is easier to use the set_expire_in() function which uses
+ * In most cases, it is easier to use the set_expires_in() function which uses
  * now + the specified number of seconds. The result will be the same either
  * way because we only send an explicit expiration date and not a Max-Age
  * parameter.
@@ -371,39 +448,45 @@ void http_cookie::set_session()
  *
  * \sa set_session();
  * \sa set_delete();
- * \sa set_expire_in()
- * \sa get_expire();
+ * \sa set_expires_in()
+ * \sa get_expires();
  * \sa get_type();
  */
-void http_cookie::set_expire(std::string const & date_time)
+void http_cookie::set_expires(std::string const & date_time)
 {
-    time_t const seconds(string_to_date(date_time));
-    if(seconds == -1 && errno != 0)
+    time_t const dt(string_to_date(date_time));
+    if(dt == -1 && errno != 0)
     {
         // TODO: show the errno and the input so we know why it failed
         //
         throw cookie_parse_exception("cookie expiration time invalid.");
     }
 
-    if(seconds < 0)
+    set_expires(dt);
+}
+
+
+void http_cookie::set_expires(time_t date_time)
+{
+    time_t const now(time(nullptr));
+    if(date_time < now)
     {
-        // definitely too late
+        // too late -- delete that cookie
         //
-        f_expire = 0;
+        f_expires = 0;
     }
     else
     {
-        time_t const now(time(nullptr));
-        if(seconds - now > COOKIE_MAXIMUM_TIMEOUT)
+        if(date_time - now > COOKIE_MAXIMUM_TIMEOUT)
         {
-            // save 'now + 1 year' instead of date_time which is further in
-            // the future and thus not HTTP 1.1 compatible
+            // save 'now + 400 days' instead of date_time which is further
+            // in the future
             //
-            f_expire = now + COOKIE_MAXIMUM_TIMEOUT;
+            f_expires = now + COOKIE_MAXIMUM_TIMEOUT;
         }
         else
         {
-            f_expire = seconds;
+            f_expires = date_time;
         }
     }
 }
@@ -427,14 +510,14 @@ void http_cookie::set_expire(std::string const & date_time)
  * \param[in] seconds  The number of seconds from now when the cookie expires.
  *
  * \sa set_expire();
- * \sa get_expire();
+ * \sa get_expires();
  * \sa set_delete();
  * \sa set_session();
  * \sa get_type();
  */
-void http_cookie::set_expire_in(std::int64_t seconds)
+void http_cookie::set_expires_in(std::int64_t seconds)
 {
-    // clamp to tad over 1 year (max. allowed by HTTP/1.1)
+    // clamp to 400 days
     //
     if(seconds > COOKIE_MAXIMUM_TIMEOUT)
     {
@@ -442,7 +525,7 @@ void http_cookie::set_expire_in(std::int64_t seconds)
     }
 
     time_t const now(time(nullptr));
-    f_expire = now + seconds;
+    f_expires = now + seconds;
 }
 
 
@@ -456,6 +539,26 @@ void http_cookie::set_expire_in(std::int64_t seconds)
 void http_cookie::set_same_site(http_same_site_t same_site)
 {
     f_same_site = same_site;
+}
+
+
+/** \brief Mark the cookie as partitioned.
+ *
+ * By default cookies are not marked as partitioned. Call this function
+ * with the \p partitioned parameter set to true so third party cookies
+ * get partitioned properly.
+ *
+ * Note that a partitioned cookie implies a secure cookie, which means
+ * you also need to call set_secure() with true if you want a valid
+ * partitioned cookie.
+ *
+ * \param[in] partitioned  Whether the cookie should be made partitioned or not.
+ *
+ * \sa get_partitioned();
+ */
+void http_cookie::set_partitioned(bool partitioned)
+{
+    f_partitioned = partitioned;
 }
 
 
@@ -502,7 +605,114 @@ void http_cookie::set_http_only(bool http_only)
 }
 
 
-/** \brief Retrive the name of the cookie.
+/** \brief Set the Host-Only attribute to \p host_only.
+ *
+ * This function sets the Host-Only attribute to true or false. By default
+ * this is false because in most cases the server sends a Domain=...
+ * attribute in their cookies. When the Domain=... is not defined, this
+ * flag is set to true. That means the cookie can only be sent to that
+ * specific host.
+ *
+ * http_response::add_cookie() sets this parameter to true if the cookie
+ * being added did not define a domain name.
+ *
+ * \param[in] host_only  Mark the cookie as specific to that host (true) or
+ * that host and any sub-domain of that host (false).
+ */
+void http_cookie::set_host_only(bool host_only)
+{
+    f_host_only = host_only;
+}
+
+
+void http_cookie::set_created_on(time_t t)
+{
+    f_created_on = t;
+}
+
+
+void http_cookie::update_last_accessed_on()
+{
+    f_last_accessed_on = time(nullptr);
+}
+
+
+std::string const & http_cookie::get_error_messages() const
+{
+    return f_error_messages;
+}
+
+
+/** \brief Verify that a cookie is considered valid.
+ *
+ * This function verifies that this cookie is considered valid.
+ * If not valid or incomplete, it sets an error in the error
+ * string that you can retrieve with get_error_messages().
+ *
+ * \return a cookie_validity_t enumeration value representing the
+ * current state.
+ *
+ * \sa get_error_messages()
+ */
+cookie_validity_t http_cookie::validate() const
+{
+    f_error_messages.clear();
+
+    if(f_name.empty())
+    {
+        f_error_messages = "cookie name cannot be empty.\n";
+        return cookie_validity_t::COOKIE_VALIDITY_INVALID;
+    }
+
+    if(f_partitioned && !f_secure)
+    {
+        f_error_messages = "'Partitioned' cookies must also have the 'Secure' flag set.\n";
+        return cookie_validity_t::COOKIE_VALIDITY_INVALID;
+    }
+
+    if(f_same_site == http_same_site_t::HTTP_SAME_SITE_NONE && !f_secure)
+    {
+        f_error_messages = "'SameSite=None' cookies must also have the 'Secure' flag set.\n";
+        return cookie_validity_t::COOKIE_VALIDITY_INVALID;
+    }
+
+    if(!f_host_only && f_domain.empty())
+    {
+        f_error_messages = "non-'Host-Only' cookies must specify a domain.\n";
+        return cookie_validity_t::COOKIE_VALIDITY_INVALID;
+    }
+
+    if(f_name.length() >= 9
+    && snapdev::compare_upper_starts_with_string<"__SECURE-">(f_name))
+    {
+        if(!f_secure)
+        {
+            f_error_messages = "cookies with the '__Secure-' prefix in their name must have the 'Secure' flag set.\n";
+            return cookie_validity_t::COOKIE_VALIDITY_INVALID;
+        }
+    }
+    else if(f_name.length() >= 7
+         && snapdev::compare_upper_starts_with_string<"__HOST-">(f_name))
+    {
+        if(!f_secure || !f_host_only || f_path != "/")
+        {
+            f_error_messages = "cookies with the '__Host-' prefix in their name require 'Secure', 'Path=/', and no 'Domain' attribute (\"HostOnly\").\n";
+            return cookie_validity_t::COOKIE_VALIDITY_INVALID;
+        }
+    }
+
+    // valid structure, check if runtime request context is still needed
+    //
+    if(f_domain.empty() || f_path.empty())
+    {
+        return cookie_validity_t::COOKIE_VALIDITY_INCOMPLETE;
+    }
+
+    return cookie_validity_t::COOKIE_VALIDITY_VALID;
+}
+
+
+/** \brief Retrieve the name of the cookie.
  *
  * The name of the cookie is set when you create it. It cannot be
  * changed.
@@ -549,16 +759,16 @@ std::string const & http_cookie::get_value() const
  * \sa set_expire()
  * \sa set_delete()
  * \sa set_session()
- * \sa get_expire()
- * \sa set_expire_in()
+ * \sa get_expires()
+ * \sa set_expires_in()
  */
 http_cookie_type_t http_cookie::get_type() const
 {
-    if(f_expire < 0)
+    if(f_expires < 0)
     {
         return http_cookie_type_t::HTTP_COOKIE_TYPE_SESSION;
     }
-    if(f_expire == 0)
+    if(f_expires == 0)
     {
         return http_cookie_type_t::HTTP_COOKIE_TYPE_DELETE;
     }
@@ -583,15 +793,15 @@ http_same_site_t http_cookie::get_same_site() const
  *
  * \return The expiration date of this cookie.
  *
- * \sa set_expire();
- * \sa set_expire_in();
+ * \sa set_expires();
+ * \sa set_expires_in();
  * \sa set_delete();
  * \sa set_session();
  * \sa get_type();
  */
-time_t http_cookie::get_expire() const
+time_t http_cookie::get_expires() const
 {
-    return f_expire;
+    return f_expires;
 }
 
 
@@ -624,6 +834,43 @@ std::string const & http_cookie::get_domain() const
 std::string const & http_cookie::get_path() const
 {
     return f_path;
+}
+
+
+/** \brief Retrieved the URL decoded path.
+ *
+ * If you want to match the path to your environment, you probably want
+ * to decoded it. This is the opposite of the encode_and_set_path()
+ * function.
+ *
+ * \exception invalid_path
+ * If the path includes invalid characters, such as a control character,
+ * then this exception is raised.
+ *
+ * \return The decoded path.
+ */
+std::string http_cookie::get_path_and_decode() const
+{
+    std::string const result(urldecode(f_path));
+    if(!libutf8::is_valid_utf8(result, false))
+    {
+        throw invalid_path("cookie path includes invalid UTF-8 character sequences or control characters.");
+    }
+
+    return result;
+}
+
+
+/** \brief Retrieve whether the cookie is partitioned.
+ *
+ * This function returns the partitioned flag. Note that a partitioned
+ * cookie implies a secure cookie.
+ *
+ * \return true if the cookie is partitioned.
+ */
+bool http_cookie::get_partitioned() const
+{
+    return f_partitioned;
 }
 
 
@@ -662,6 +909,44 @@ bool http_cookie::get_http_only() const
 }
 
 
+/** \brief Retrieve whether a cookie can be shared on sub-domains or not.
+ *
+ * By default, cookies are marked as shareable between their Domain=... and
+ * any sub-domain of that domain.
+ *
+ * Say you have the following Domain in a cookie:
+ *
+ * \code
+ *    Set-Cookie: ...; Domain=api.example.com; ...
+ * \endcode
+ *
+ * That cookie can be sent back to the server at `sub-domain.api.example.com`
+ * as well as `api.example.com`.
+ *
+ * However, if the `Set-Cookie: ...` did not specify the `Domain=...` then
+ * another request to `sub-domain.api.example.com` is not sent the cookie.
+ * That specific cookie is only sent to `api.example.com`. No other domains.
+ *
+ * \return true if the domain is locked to the request domain.
+ */
+bool http_cookie::get_host_only() const
+{
+    return f_host_only;
+}
+
+
+time_t http_cookie::get_created_on() const
+{
+    return f_created_on;
+}
+
+
+time_t http_cookie::get_last_accessed_on() const
+{
+    return f_last_accessed_on;
+}
+
+
 bool http_cookie::is_valid_value(std::string const & value, bool strict)
 {
     // value restrictions are based on RFC6265 and RFC6265bis
@@ -678,8 +963,8 @@ bool http_cookie::is_valid_value(std::string const & value, bool strict)
         unsigned char c(value[idx]);
         if(strict)
         {
-            if(c < 0x21
-            || c > 0x7E
+            if(c < '!'
+            || c > '~'
             || c == '"'
             || c == ','
             || c == ';'
@@ -694,10 +979,127 @@ bool http_cookie::is_valid_value(std::string const & value, bool strict)
             //
             if(c == ';'
             || c == 0x7F
-            || (c < 0x20 && c != '\t'))
+            || (c < ' ' && c != '\t'))
             {
                 return false;
             }
+        }
+    }
+
+    return true;
+}
+
+
+/** \brief Check the cookie for an exact match.
+ *
+ * When storing a cookie, we save it in a cookie jar where the key
+ * is the cookie name, domain, and path. This function compares this
+ * specific set of parameters. It is used to find a verify specific
+ * cookie in a cookie jar.
+ *
+ * The \p name is case sensitive. So two cookies with the same name
+ * using different case will not match (`Foo != FOO`).
+ *
+ * The \p domain has to be canonicalized. This means no starting
+ * with a period, not include any slashes, etc. Just the sub-domains,
+ * domain, and TLD. The canonicalization must also transform the
+ * case to lowercase.
+ *
+ * The \p path is whatever was returned by the Set-Cookie or the
+ * path of the request at the time the Set-Cookie was returned
+ * in a response.
+ *
+ * \warning
+ * It is expected that the cookie was already added to the cookie
+ * jar or is about to be added. This means the cookie domain and
+ * path are properly defined.
+ *
+ * \param[in] name  The name of the cookie.
+ * \param[in] domain  The cookie domain.
+ * \param[in] path  The path.
+ *
+ * \return true if the cookie is a match.
+ */
+bool http_cookie::key_exact_match(std::string const & name, std::string const & domain, std::string const & path)
+{
+    return f_name   == name
+        && f_domain == domain
+        && f_path   == path;
+}
+
+
+/** \brief Check whether this cookie matches a key.
+ *
+ * When searching for a cookie to be sent to the server, you need to
+ * compare the domain and the path in a way different than an exact
+ * match.
+ *
+ * For the \p domain, we compare the cookie domain as being exactly equal
+ * or the cookie domain includes sub-domains.
+ *
+ * For the \p path, the cookie must have a path exactly equal or the
+ * cookie path is a parent.
+ *
+ * If the \p name is included (is not empty,) then the cookie must have
+ * that name too. In most cases, this is not used when searching the
+ * cookie jar which is used to find all the cookies for a given
+ * domain.
+ *
+ * \param[in] name  The name of the cookie or pass an empty string for
+ * any cookie.
+ * \param[in] domain  The domain to match with. It may include sub-domains.
+ */
+bool http_cookie::key_match(std::string const & name, std::string const & domain, std::string const & path)
+{
+    // check the name
+    //
+    if(!name.empty()
+    && f_name != name)
+    {
+        return false;
+    }
+
+    // check the domain
+    //
+    if(domain.length() < f_domain.length())
+    {
+        return false;
+    }
+    if(domain.length() == f_domain.length())
+    {
+        if(domain != f_domain)
+        {
+            return false;
+        }
+    }
+    else
+    {
+        if(domain[domain.length() - f_domain.length()] != '.'
+        || !f_domain.ends_with(domain))
+        {
+            return false;
+        }
+    }
+
+    // check the path
+    //
+    if(path.length() < f_path.length())
+    {
+        return false;
+    }
+    if(path.length() == f_path.length())
+    {
+        if(path != f_path)
+        {
+            return false;
+        }
+    }
+    else
+    {
+        if(path[path.length() - f_path.length()] != '/'
+        || !f_path.ends_with(path))
+        {
+            return false;
         }
     }
 
@@ -754,247 +1156,214 @@ bool http_cookie::is_valid_value(std::string const & value, bool strict)
  * after the ':' character should be viewed as an OWS (optional white
  * space) by a reader.
  *
+ * \warning
+ * The function calls reset() to first clear the cookie; however, if the
+ * cookie has a name, then an error happens immediately and nothing is
+ * changed except the error messages.
+ *
+ * \warning
+ * If an error is detected (i.e. the parser finds `Secure=123`) then
+ * it gets added to the set of error messages. If that happens, the
+ * function return false and the cookie may only be partially setup
+ * but to be safe it should be 100% ignored.
+ *
  * \param[in] header  The Set-Cookie header value to be converted.
  *
- * \return A new cookie with \p header saved in it.
+ * \return false if the parsing generated errors; true if it worked as expected.
  */
-http_cookie http_cookie::from_http_header(std::string const & header)
+bool http_cookie::from_http_header(std::string const & header)
 {
-    if(has_controls(header, true, true))
+    // do not change the name of a cookie
+    //
+    if(!f_name.empty())
     {
-        throw cookie_parse_exception("cookie data includes control characters.");
+        f_error_messages = "cookie name already defined.\n";
+        return false;
     }
 
-    char const * h(header.c_str());
+    reset();
 
-    auto is_white_space = [](char c)
+    parametrized_value_list parameters(header, PARAMETRIZED_VALUE_MODE_COOKIE);
+    std::string const & errors(parameters.error_messages());
+    if(!errors.empty())
     {
-        return c == ' ' || c == '\t';
-    };
-
-    // skip spaces between the ':' and the cookie name
-    // (these should already be removed by the caller, but just in case)
-    //
-    for(; is_white_space(*h); ++h);
-
-    // capture the start and end positions of the cookie name
-    //
-    char const * s(h);
-    for(; *h != '=' && *h != '\0'; ++h);
-    if(*h != '=')
-    {
-        throw cookie_parse_exception("cookie name must be followed by an equal character.");
-    }
-    char const * e(h);
-    for(; e > s && is_white_space(e[-1]); --e);
-    std::string const name(s, e - s);
-    if(!is_token(name))
-    {
-        throw cookie_parse_exception("cookie name must be a valid HTTP token.");
-    }
-    ++h;
-    for(; is_white_space(*h); ++h);
-
-    // read the value, it can be ASCII (except for a few characters)
-    //
-    // because of the white space trimming, we do this in two steps
-    //
-    s = h;
-    for(; *h != '\0' && *h != ';'; ++h);
-    e = h;
-    for(; e > s && is_white_space(e[-1]); --e);
-    // we're expected to keep and send back the value quoted in a similar way
-    //if(e > s + 1 && *s == '"' && e[-1] == '"')
-    //{
-    //    ++s;
-    //    --e;
-    //}
-    std::string const value(s, e - s);
-    if(*h == ';')
-    {
-        ++h;
+        f_error_messages += errors;
+        return false;
     }
 
-    // now we can create the cookie
-    //
-    http_cookie result(name, value);
-std::cerr << "--- got cookie name [" << name << "] = value [" << value << "]\n";
-
-    // next we parse the parameters such as Secure or Path=/a/b/c ...
-    //
-    for(;;)
+    parametrized_value::vector_t const & parts(parameters.get_parts());
+    if(parts.size() != 1)
     {
-        for(; is_white_space(*h); ++h);
-        if(*h == '\0')
-        {
-            break;
-        }
-
-        // read the parameter name
+        // only support one cookie per header
         //
-        s = h;
-        for(; *h != '=' && *h != ';' && *h != '\0'; ++h);
-        e = h;
-        for(; e > s && is_white_space(e[-1]); --e);
-        std::string const param_name(s, e - s);
-std::cerr << "--- got param name [" << param_name << "]\n";
-        bool const has_value(*h == '=');
-        std::string param_value;
-        if(has_value)
-        {
-            ++h;
-            for(; is_white_space(*h); ++h);
+        return false;
+    }
 
-            // read the value, it can be ASCII (except for a few characters)
-            //
-            // because of the white space trimming, we do this in two steps
-            //
-            s = h;
-            for(; *h != '\0' && *h != ';'; ++h);
-            e = h;
-            for(; e > s && is_white_space(e[-1]); --e);
-            param_value = std::string(s, e - s);
+    f_name = parts[0].get_name();
+    f_value = parts[0].get_value();
 
-            // prevent controls & UTF-8
-            //
-            for(char const * v(param_value.c_str()); *v != '\0'; ++v)
-            {
-                switch(*v)
-                {
-                default:
-                    if(static_cast<signed char>(*v) >= '!')
-                    {
-                        break;
-                    }
-                    [[fallthrough]];
-                case 0x7F:
-                    throw cookie_parse_exception("cookie parameter value cannot include special characters.");
-
-                }
-            }
-        }
-        if(*h == ';')
-        {
-            ++h;
-        }
-
-std::cerr << "--- got value [" << param_value << "] switching on [" << param_name << "] now\n";
-        switch(param_name[0])
+    bool found_max_age(false);
+    parametrized_value::parameters_t const & cookie_params(parts[0].get_parameters());
+    for(auto const & p : cookie_params)
+    {
+        switch(p.first[0])
         {
         case 'd':
         case 'D':
-            if(snapdev::compare_upper_exact_switch_string<"DOMAIN">(param_name))
+            if(snapdev::compare_upper_exact_switch_string<"DOMAIN">(p.first))
             {
-                if(!has_value || param_value.empty())
+                if(!p.second.has_value()
+                || p.second.value().empty())
                 {
-                    throw cookie_parse_exception("the Expires parameter must be a valid date.");
+                    f_error_messages += "the \"Domain\" parameter must have a valid value.\n";
                 }
-                result.set_domain(param_value);
+                else
+                {
+                    try
+                    {
+                        set_domain(p.second.value());
+                    }
+                    catch(edhttp_exception const & e)
+                    {
+                        f_error_messages += e.what();
+                        f_error_messages += '\n';
+                    }
+                }
             }
             break;
 
         case 'e':
         case 'E':
-            if(snapdev::compare_upper_exact_switch_string<"EXPIRES">(param_name))
+            if(snapdev::compare_upper_exact_switch_string<"EXPIRES">(p.first))
             {
-                if(!has_value || param_value.empty())
+                if(!p.second.has_value()
+                || p.second.value().empty())
                 {
-                    throw cookie_parse_exception("the Expires parameter must be a valid date.");
+                    f_error_messages += "the \"Expires\" parameter cannot be an empty string.\n";
                 }
-                result.set_expire(param_value);
+                else if(found_max_age)
+                {
+                    // we do not want to overwrite the value, but if the
+                    // Expires=... date is invalid, we want to fail
+                    //
+                    time_t const seconds(string_to_date(p.second.value()));
+                    if(seconds == -1 && errno != 0)
+                    {
+                        f_error_messages += "the \"Expires\" parameter must be a valid date.\n";
+                    }
+                }
+                else
+                {
+                    try
+                    {
+                        set_expires(p.second.value());
+                    }
+                    catch(edhttp_exception const & e)
+                    {
+                        f_error_messages += e.what();
+                        f_error_messages += '\n';
+                    }
+                }
             }
             break;
 
         case 'h':
         case 'H':
-            if(snapdev::compare_upper_exact_switch_string<"HTTPONLY">(param_name))
+            if(snapdev::compare_upper_exact_switch_string<"HTTPONLY">(p.first))
             {
-                if(has_value)
-                {
-                    throw cookie_parse_exception("the Secure flag cannot be given a value.");
-                }
-                result.set_http_only();
+                set_http_only();
             }
             break;
 
         case 'm':
         case 'M':
-            if(snapdev::compare_upper_exact_switch_string<"MAX-AGE">(param_name))
+            if(snapdev::compare_upper_exact_switch_string<"MAX-AGE">(p.first))
             {
-                if(!has_value || param_value.empty())
+                if(!p.second.has_value()
+                || p.second.value().empty())
                 {
-                    throw cookie_parse_exception("the Max-Age parameter must be given a value.");
+                    f_error_messages += "the \"Max-Age\" parameter must be given a value.\n";
                 }
-                if(param_value[0] < '1' || param_value[0] > '9')
+                else if(p.first[0] < '1' || p.first[0] > '9')
                 {
-                    throw cookie_parse_exception("the Max-Age parameter must start with a non-zero digit.");
+                    f_error_messages += "the \"Max-Age\" parameter must start with a non-zero digit.\n";
                 }
-                std::int64_t seconds(0);
-                s = param_value.c_str();
-                while(*s != '\0')
+                else
                 {
-                    if(*s < '0' || *s > '9')
+                    std::int64_t seconds(0);
+                    if(advgetopt::validator_integer::convert_string(p.second.value(), seconds))
                     {
+                        set_expires_in(seconds);
                     }
-                    seconds *= 10;
-                    seconds += *s - '0';
-                    if(seconds >= COOKIE_MAXIMUM_TIMEOUT * 2)
+                    else
                     {
-                        throw cookie_parse_exception("the Max-Age parameter cannot be more than 400 days.");
+                        f_error_messages += "the \"Max-Age\" parameter must be a valid integral number.\n";
                     }
                 }
-                result.set_expire_in(seconds);
             }
             break;
 
         case 'p':
         case 'P':
-            if(snapdev::compare_upper_exact_switch_string<"PATH">(param_name))
+            if(snapdev::compare_upper_exact_switch_string<"PATH">(p.first))
             {
-                // Note: certain grammars allow for an empty string here, but
-                //       that is not really allowed
-                //
-                if(!has_value || param_value.empty() || param_value[0] != '/')
+                if(!p.second.has_value()
+                || p.second.value().empty())
                 {
-                    throw cookie_parse_exception("the Expires parameter must be a valid date.");
+                    set_path(std::string());
                 }
-                result.set_path(param_value);
+                else
+                {
+                    try
+                    {
+                        set_path(p.second.value());
+                    }
+                    catch(edhttp_exception const & e)
+                    {
+                        f_error_messages += e.what();
+                        f_error_messages += '\n';
+                    }
+                }
+            }
+            else if(snapdev::compare_upper_exact_switch_string<"PARTITIONED">(p.first))
+            {
+                set_partitioned();
             }
             break;
 
         case 's':
         case 'S':
-            if(snapdev::compare_upper_exact_switch_string<"SECURE">(param_name))
+            if(snapdev::compare_upper_exact_switch_string<"SECURE">(p.first))
             {
-                if(has_value)
-                {
-                    throw cookie_parse_exception("the Secure flag cannot be given a value.");
-                }
-                result.set_secure();
+                set_secure();
             }
-            else if(snapdev::compare_upper_exact_switch_string<"SAMESITE">(param_name))
+            else if(snapdev::compare_upper_exact_switch_string<"SAMESITE">(p.first))
             {
-                if(!has_value || param_value.empty())
+                if(!p.second.has_value()
+                || p.second.value().empty())
                 {
-                    throw cookie_parse_exception("the SameSite parameter must be one of Strict, Lax, or None.");
-                }
-                if(snapdev::compare_upper_exact_string<"STRICT">(param_value))
-                {
-                    result.set_same_site(http_same_site_t::HTTP_SAME_SITE_STRICT);
-                }
-                else if(snapdev::compare_upper_exact_string<"LAX">(param_value))
-                {
-                    result.set_same_site(http_same_site_t::HTTP_SAME_SITE_LAX);
-                }
-                else if(snapdev::compare_upper_exact_string<"NONE">(param_value))
-                {
-                    result.set_same_site(http_same_site_t::HTTP_SAME_SITE_NONE);
+                    f_error_messages += "the \"SameSite\" parameter must be one of \"Strict\", \"Lax\", or \"None\".\n";
                 }
                 else
                 {
-                    // used given value not recognized, use the default instead
-                    //
-                    result.set_same_site(http_same_site_t::HTTP_SAME_SITE_DEFAULT);
+                    if(snapdev::compare_upper_exact_string<"STRICT">(p.second.value()))
+                    {
+                        set_same_site(http_same_site_t::HTTP_SAME_SITE_STRICT);
+                    }
+                    else if(snapdev::compare_upper_exact_string<"LAX">(p.second.value()))
+                    {
+                        set_same_site(http_same_site_t::HTTP_SAME_SITE_LAX);
+                    }
+                    else if(snapdev::compare_upper_exact_string<"NONE">(p.second.value()))
+                    {
+                        set_same_site(http_same_site_t::HTTP_SAME_SITE_NONE);
+                    }
+                    else
+                    {
+                        // user's value not recognized, use the default instead
+                        //
+                        set_same_site(http_same_site_t::HTTP_SAME_SITE_DEFAULT);
+                    }
                 }
             }
             break;
@@ -1002,13 +1371,7 @@ std::cerr << "--- got value [" << param_value << "] switching on [" << param_nam
         }
     }
 
-    if(result.get_same_site() == http_same_site_t::HTTP_SAME_SITE_NONE
-    && !result.get_secure())
-    {
-        throw cookie_parse_exception("the SameSite=None parameter requires the Secure flag to be set.");
-    }
-
-    return result;
+    return f_error_messages.empty();
 }
 
 
@@ -1018,10 +1381,20 @@ std::cerr << "--- got value [" << param_value << "] switching on [" << param_nam
  * It follows the HTTP 1.1 specifications, although it never makes
  * use of the Max-Age field.
  *
- * \return A valid HTTP cookie header.
+ * If the parser failed and no cookie name was found (nameless cookies
+ * are a thing!) then this function returns an empty string.
+ *
+ * \return An HTTP cookie header or an empty string.
  */
-std::string http_cookie::to_http_header() const
+std::string http_cookie::to_set_cookie_header() const
 {
+    // make sure the cookie is considered valid before generating a Set-Cookie
+    //
+    if(validate() != cookie_validity_t::COOKIE_VALIDITY_VALID)
+    {
+        return std::string();
+    }
+
     // Note: the name was already checked for invalid characters
     //
     std::string result(g_name_edhttp_field_set_cookie);
@@ -1044,7 +1417,7 @@ std::string http_cookie::to_http_header() const
         result += "; ";
         result += g_name_edhttp_param_expires;
         result += '=';
-        result += date_to_string(f_expire, date_format_t::DATE_FORMAT_HTTP);
+        result += date_to_string(f_expires, date_format_t::DATE_FORMAT_HTTP);
 
         // Modern browsers are expected to use the Max-Age=... field
         // instead of the Expires to avoid potential date synchronization
@@ -1057,7 +1430,7 @@ std::string http_cookie::to_http_header() const
         //      expire to a max-age and calculate the date in Expires=...
         //      and not the one in Max-Age.)
         {
-            time_t const max_age(f_expire - time(nullptr));
+            time_t const max_age(f_expires - time(nullptr));
             if(max_age > 0)
             {
                 result += "; ";
@@ -1094,10 +1467,17 @@ std::string http_cookie::to_http_header() const
     if(!f_path.empty())
     {
         // the path sanity was already checked so we can save it as it here
+        //
         result += "; ";
         result += g_name_edhttp_param_path;
         result += '=';
-        result += urlencode(f_path, g_name_edhttp_accepted_characters_cookie);
+        result += f_path;
+    }
+
+    if(f_partitioned)
+    {
+        result += "; ";
+        result += g_name_edhttp_param_partitioned;
     }
 
     if(f_secure)
@@ -1110,6 +1490,61 @@ std::string http_cookie::to_http_header() const
     {
         result += "; ";
         result += g_name_edhttp_param_http_only;
+    }
+
+    return result;
+}
+
+
+/** \brief Generate the Cookie header from a vector of cookies.
+ *
+ * This function generates a `Cookie: ...` header from the specified
+ * vector of cookies. The function skips cookies that it considered invalid.
+ *
+ * If the list is empty or all the cookies are considered invalid, then
+ * the function returns an empty string.
+ *
+ * Note that the function also makes sure to ignore cookies that expired.
+ * (TBD: this may be redundant because the cookie jar already does that,
+ * but in case you keep a list of cookies for a long time instead of
+ * re-reading it from the jar, it's probably a good idea.)
+ *
+ * \warning
+ * The list of cookies in \p cookies must be properly sorted, which the
+ * cookie jar does (i.e. longer path first). This is because many clients
+ * used to read the first instance of a cookie and ignore duplicates. And
+ * the value of the one with the longer path is the one we really want to
+ * pass along. This function does not apply that sort.
+ *
+ * \param[in] cookies  A vector of cookies.
+ *
+ * \return A string with the Cookie header.
+ */
+std::string to_cookie_header(http_cookie::vector_t const & cookies)
+{
+    std::string result;
+
+    time_t const now(time(nullptr));
+    for(auto const & c : cookies)
+    {
+        if(c->validate() != cookie_validity_t::COOKIE_VALIDITY_VALID
+        || c->get_expires() != -1 && c->get_expires() <= now)
+        {
+            continue;
+        }
+
+        if(result.empty())
+        {
+            result += g_name_edhttp_field_cookie;
+            result += ": ";
+        }
+        else
+        {
+            result += "; ";
+        }
+        result += c->get_name();
+        result += '=';
+        result += c->get_value();
     }
 
     return result;

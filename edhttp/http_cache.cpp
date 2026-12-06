@@ -79,6 +79,16 @@
 #include    <magpie/cache.h>
 
 
+// libtld
+//
+#include    <libtld/tld.h>
+
+
+// snaplogger
+//
+#include    <snaplogger/message.h>
+
+
 // libaddr
 //
 //#include    <libaddr/addr_parser.h>
@@ -293,14 +303,14 @@ http_response::pointer_t page_variants::find_response(http_request::pointer_t re
 
 
 
-typedef magpie::cache<std::string, page_variants::pointer_t>    cache_t;
+typedef magpie::cache<std::string, page_variants::pointer_t>    page_cache_t;
 
-cache_t::pointer_t      g_http_cache = cache_t::pointer_t();
+page_cache_t::pointer_t      g_page_cache = page_cache_t::pointer_t();
 
 
-cache_t::pointer_t get_cache()
+page_cache_t::pointer_t get_page_cache()
 {
-    if(g_http_cache == nullptr)
+    if(g_page_cache == nullptr)
     {
         // TODO: look at given edhttp user the ability to set these parameters
         //
@@ -308,10 +318,10 @@ cache_t::pointer_t get_cache()
         opts.set_default_ttl(cache_control_settings::AGE_MAXIMUM);
         opts.set_cleanup_interval(3'600);
         opts.set_count_limit(100'000);
-        g_http_cache = std::make_shared<cache_t>(opts);
+        g_page_cache = std::make_shared<page_cache_t>(opts);
     }
 
-    return g_http_cache;
+    return g_page_cache;
 }
 
 
@@ -348,8 +358,8 @@ void set(http_response::pointer_t response)
         //
         page_variants::pointer_t variants;
         std::string const key(page_variants::uri_to_key(request->get_uri()));
-        cache_t::pointer_t c(get_cache());
-        cache_t::optional_t v(c->get(key));
+        page_cache_t::pointer_t c(get_page_cache());
+        page_cache_t::optional_t v(c->get(key));
         if(v.has_value())
         {
             variants = v.value();
@@ -378,8 +388,8 @@ void set(http_response::pointer_t response)
 http_response::pointer_t get(http_request::pointer_t request)
 {
     std::string const key(page_variants::uri_to_key(request->get_uri()));
-    cache_t::pointer_t c(get_cache());
-    cache_t::optional_t v(c->get(key));
+    page_cache_t::pointer_t c(get_page_cache());
+    page_cache_t::optional_t v(c->get(key));
     if(!v.has_value())
     {
         return http_response::pointer_t();
@@ -392,12 +402,346 @@ http_response::pointer_t get(http_request::pointer_t request)
 void invalidate(http_request::pointer_t request)
 {
     std::string const key(page_variants::uri_to_key(request->get_uri()));
-    cache_t::pointer_t c(get_cache());
+    page_cache_t::pointer_t c(get_page_cache());
     c->erase(key);
 }
 
 
 
+namespace cookie_jar
+{
+namespace
+{
+
+
+
+class domain_cookies
+{
+public:
+    typedef std::shared_ptr<domain_cookies>     pointer_t;
+
+    bool                    add(http_cookie::pointer_t cookie, http_request::pointer_t request, bool overwrite);
+    http_cookie::vector_t   get(std::string const & name, std::string const & domain, std::string const & path);
+
+private:
+    http_cookie::vector_t   f_cookies = http_cookie::vector_t();
+};
+
+
+bool domain_cookies::add(http_cookie::pointer_t cookie, http_request::pointer_t request, bool overwrite)
+{
+    // cookies are keyed and need to be unique based on:
+    //  * name
+    //  * domain
+    //  * path
+    //
+    std::string const & name(cookie->get_name());
+    std::string domain(cookie->get_domain());
+    std::string path(cookie->get_path());
+
+    if(name.length() >= 7
+    && snapdev::compare_upper_starts_with_string<"__HOST-">(name))
+    {
+        if(!snapdev::compare_starts_with_string<"__Host-">(name))
+        {
+            SNAP_LOG_ERROR
+                << "invalid __Host-... cookie found; the name prefix has incorrect case (\""
+                << name
+                << "\" instead of \"__Host-\"."
+                << SNAP_LOG_SEND;
+            return false;
+        }
+
+        // the "__Host-..." introducer means we must have:
+        //  * the exact path "/",
+        //  * no domain, and
+        //  * the Secure flag
+        //
+        if(path != "/")
+        {
+            SNAP_LOG_ERROR
+                << "a cookie whose name starts with __Host-... must include the \"Path=/\" parameter."
+                << SNAP_LOG_SEND;
+            return false;
+        }
+        if(!domain.empty())
+        {
+            SNAP_LOG_ERROR
+                << "a cookie whose name starts with __Host-... must not itself define the \"Domain=...\" parameter."
+                << SNAP_LOG_SEND;
+            return false;
+        }
+        if(!cookie->get_secure())
+        {
+            SNAP_LOG_ERROR
+                << "a cookie whose name starts with __Host-... must include the \"Secure\" parameter."
+                << SNAP_LOG_SEND;
+            return false;
+        }
+    }
+    else if(name.length() >= 9
+         && snapdev::compare_upper_starts_with_string<"__SECURE-">(name))
+    {
+        if(!snapdev::compare_starts_with_string<"__Secure-">(name))
+        {
+            SNAP_LOG_ERROR
+                << "invalid __Secure-... cookie found; the name prefix has incorrect case (\""
+                << name
+                << "\" instead of \"__Secure-\"."
+                << SNAP_LOG_SEND;
+            return false;
+        }
+
+        // the "__Secure-..." introducer means we must have the Secure flag
+        //
+        if(!cookie->get_secure())
+        {
+            SNAP_LOG_ERROR
+                << "a cookie whose name starts with __Secure-... must include the \"Secure\" parameter."
+                << SNAP_LOG_SEND;
+            return false;
+        }
+    }
+
+    // if the Path=... was not specified, pick that from the request
+    //
+    if(path.empty())
+    {
+        if(request == nullptr)
+        {
+            SNAP_LOG_ERROR
+                << "the new cookie path is missing and the response has no request pointer."
+                << SNAP_LOG_SEND;
+            return false;
+        }
+        path = request->get_path();
+        std::string::size_type last_slash(path.rfind('/'));
+        if(last_slash == 0)
+        {
+            ++last_slash;
+        }
+        cookie->set_path(path.substr(0, last_slash));
+    }
+
+    if(domain.empty())
+    {
+        if(request == nullptr)
+        {
+            SNAP_LOG_ERROR
+                << "the new cookie domain is missing and the response has no request pointer."
+                << SNAP_LOG_SEND;
+            return false;
+        }
+        domain = request->get_host();
+        cookie->set_domain(domain);
+        cookie->set_host_only(); // prevent sub-domains from receiving that cookie
+    }
+
+    for(auto & c : f_cookies)
+    {
+        if(c->get_name() == name
+        && c->get_domain() == domain
+        && c->get_path() == path)
+        {
+            if(overwrite)
+            {
+                cookie->set_created_on(c->get_created_on());
+                *c = *cookie;
+                return true;
+            }
+
+            SNAP_LOG_WARNING
+                << "cookie \""
+                << name
+                << "\" for domain \""
+                << domain
+                << "\" with path \""
+                << path
+                << "\" already exists."
+                << SNAP_LOG_SEND;
+            return false;
+        }
+    }
+
+    f_cookies.emplace_back(cookie);
+
+    return true;
+}
+
+
+http_cookie::vector_t domain_cookies::get(std::string const & name, std::string const & domain, std::string const & path)
+{
+    http_cookie::vector_t result;
+
+    for(auto & c : f_cookies)
+    {
+        if(c->key_match(name, domain, path))
+        {
+            result.push_back(c);
+        }
+    }
+
+    return result;
+}
+
+
+
+typedef magpie::cache<std::string, domain_cookies::pointer_t>    cookie_cache_t;
+
+cookie_cache_t::pointer_t          g_cookie_cache = cookie_cache_t::pointer_t();
+
+
+cookie_cache_t::pointer_t get_cookie_cache()
+{
+    if(g_cookie_cache == nullptr)
+    {
+        // TODO: look at given edhttp user the ability to set these parameters
+        //
+        magpie::options opts;
+        opts.set_default_ttl(COOKIE_MAXIMUM_TIMEOUT);
+        opts.set_cleanup_interval(3'600);
+        opts.set_count_limit(5'000);
+        g_cookie_cache = std::make_shared<cookie_cache_t>(opts);
+    }
+
+    return g_cookie_cache;
+}
+
+
+std::string key(std::string const & domain)
+{
+    tld_info info;
+    char const * fd(domain.c_str());
+    tld_result const r(::tld(fd, &info));
+    if(r == TLD_RESULT_SUCCESS)
+    {
+        // search for the first '.' before the TLD
+        //
+        char const *d(info.f_tld);
+        for(; d > fd; --d)
+        {
+            if(d[-1] == '.')
+            {
+                break;
+            }
+        }
+        return std::string(d, fd + domain.length());
+    }
+
+    // if we cannot find a valid TLD then this is either an IP address
+    // or a special case such as "localhost" which are legal, but cannot
+    // include sub-domains (viewed as HostOnly--this is set in the
+    // cookie::set_domain() already)
+    //
+    return domain;
+}
+
+
+
+} // no name namespace
+
+
+
+/** \brief Add a cookie to the cookie jar.
+ *
+ * This function adds a cookie to the HTTP response but first it verifies
+ * that the cookie is considered valid.
+ *
+ * The input cookie gets duplicated in the HTTP response object. So
+ * updating it later has no impact to the response itself.
+ *
+ * If the name of the cookie starts with "__Host-", then the cookie must
+ * have a path defined, must be secure, and most not defined the domain
+ * on entry.
+ *
+ * If the name of the cookie starts with "__Secure-", then the cookie
+ * must be secure.
+ *
+ * Note that the "__Host-" and "__Secure-" casing is verified. If it does
+ * not match, then the cookie is rejected and the function returns false.
+ *
+ * Before storing the cookie, the function checks whether it has a path.
+ * If not, then it retrieves the request path and save that in the cookie.
+ * Similarly, it verifies that the domain was defined, if not, similarly
+ * it retrieves the domain from the request and saves that in the cookie.
+ *
+ * The unique key used is "name + domain + path". If all three match
+ * between an existing cookie and the \p cookie parameter to be added,
+ * then the function overwrites the existing cookie by default. If you
+ * set the overwrite parameter to false, the function instead skips
+ * setting that cookie, it sends a warning out and returns false.
+ *
+ * \note
+ * The \p request parameter is only necessary if the cookie does not
+ * include a domain name or path. Otherwise, it can be set to nullptr.
+ *
+ * \param[in,out] cookie  The cookie to be added.
+ * \param[in] request  In case the Set-Cookie did not define a domain or
+ *                     path used to retrieve that data from the request.
+ * \param[in] overwrite  Whether to overwrite an existing cookie.
+ *
+ * \return true if the cookie was added, false otherwise.
+ */
+bool add(http_cookie::pointer_t cookie, http_request::pointer_t request, bool overwrite)
+{
+    std::string domain(cookie->get_domain());
+    if(domain.empty())
+    {
+        if(request == nullptr)
+        {
+            SNAP_LOG_ERROR
+                << "the new cookie domain is missing and the response has no request pointer."
+                << SNAP_LOG_SEND;
+            return false;
+        }
+        domain = request->get_host();
+    }
+
+    std::string const k(key(domain));
+    cookie_cache_t::pointer_t c(get_cookie_cache());
+    std::optional<domain_cookies::pointer_t> v(c->get(k));
+    if(v.has_value())
+    {
+        return v.value()->add(cookie, request, overwrite);
+    }
+    else
+    {
+        domain_cookies::pointer_t dc(std::make_shared<domain_cookies>());
+        if(!dc->add(cookie, request, overwrite))
+        {
+            return false;
+        }
+        magpie::set_result_t r(c->set(k, dc));
+        return r == magpie::set_result_t::SET_RESULT_ADDED
+            || r == magpie::set_result_t::SET_RESULT_UPDATED;
+    }
+}
+
+
+http_cookie::vector_t get(std::string const & name, std::string const & domain, std::string const & path)
+{
+    if(domain.empty())
+    {
+        SNAP_LOG_ERROR
+            << "to get a cookie, you must specify a domain name."
+            << SNAP_LOG_SEND;
+        return http_cookie::vector_t();
+    }
+
+    std::string const k(key(domain));
+    cookie_cache_t::pointer_t c(get_cookie_cache());
+    std::optional<domain_cookies::pointer_t> v(c->get(k));
+    if(v.has_value())
+    {
+        return v.value()->get(name, domain, path);
+    }
+
+    return http_cookie::vector_t();
+}
+
+
+
+} // namespace cookie_jar
 } // namespace cache
 } // namespace edhttp
 // vim: ts=4 sw=4 et

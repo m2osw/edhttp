@@ -70,6 +70,88 @@
 
 namespace edhttp
 {
+namespace
+{
+
+
+constexpr std::uint64_t edhttp_encode_char(unsigned char c)
+{
+    return std::uint64_t(1) << (c & 0x3F);
+}
+
+// 00-3F
+constexpr std::uint64_t const g_http_url_encode_mask[2] =
+{
+      edhttp_encode_char('-')
+    | edhttp_encode_char('.')
+    | edhttp_encode_char('0')
+    | edhttp_encode_char('1')
+    | edhttp_encode_char('2')
+    | edhttp_encode_char('3')
+    | edhttp_encode_char('4')
+    | edhttp_encode_char('5')
+    | edhttp_encode_char('6')
+    | edhttp_encode_char('7')
+    | edhttp_encode_char('8')
+    | edhttp_encode_char('9'),
+      edhttp_encode_char('A')
+    | edhttp_encode_char('B')
+    | edhttp_encode_char('C')
+    | edhttp_encode_char('D')
+    | edhttp_encode_char('E')
+    | edhttp_encode_char('F')
+    | edhttp_encode_char('G')
+    | edhttp_encode_char('H')
+    | edhttp_encode_char('I')
+    | edhttp_encode_char('J')
+    | edhttp_encode_char('K')
+    | edhttp_encode_char('L')
+    | edhttp_encode_char('M')
+    | edhttp_encode_char('N')
+    | edhttp_encode_char('O')
+    | edhttp_encode_char('P')
+    | edhttp_encode_char('Q')
+    | edhttp_encode_char('R')
+    | edhttp_encode_char('S')
+    | edhttp_encode_char('T')
+    | edhttp_encode_char('U')
+    | edhttp_encode_char('V')
+    | edhttp_encode_char('W')
+    | edhttp_encode_char('X')
+    | edhttp_encode_char('Y')
+    | edhttp_encode_char('Z')
+    | edhttp_encode_char('_')
+    | edhttp_encode_char('a')
+    | edhttp_encode_char('b')
+    | edhttp_encode_char('c')
+    | edhttp_encode_char('d')
+    | edhttp_encode_char('e')
+    | edhttp_encode_char('f')
+    | edhttp_encode_char('g')
+    | edhttp_encode_char('h')
+    | edhttp_encode_char('i')
+    | edhttp_encode_char('j')
+    | edhttp_encode_char('k')
+    | edhttp_encode_char('l')
+    | edhttp_encode_char('m')
+    | edhttp_encode_char('n')
+    | edhttp_encode_char('o')
+    | edhttp_encode_char('p')
+    | edhttp_encode_char('q')
+    | edhttp_encode_char('r')
+    | edhttp_encode_char('s')
+    | edhttp_encode_char('t')
+    | edhttp_encode_char('u')
+    | edhttp_encode_char('v')
+    | edhttp_encode_char('w')
+    | edhttp_encode_char('x')
+    | edhttp_encode_char('y')
+    | edhttp_encode_char('z'),
+};
+
+
+
+} // no name namespace
 
 
 
@@ -2684,29 +2766,49 @@ bool uri::operator >= (uri const & rhs) const
 std::string urlencode(std::string const & in, char const * accepted)
 {
     std::string encoded;
+    encoded.reserve(in.length() + (in.size() >> 2) + 8);
 
-    if(accepted == nullptr)
+    std::uint64_t mask[2] = {
+        [0] = g_http_url_encode_mask[0],
+        [1] = g_http_url_encode_mask[1],
+    };
+    //std::uint64_t low(g_http_url_encode_low);
+    //std::uint64_t high(g_http_url_encode_high);
+
+    if(accepted != nullptr)
     {
-        accepted = "";
+        for(char const * a(accepted); *a != '\0'; ++a)
+        {
+            unsigned char c(*a);
+            if(c >= 0x80)
+            {
+                throw unknown_encoding(
+                      "character 0x"
+                    + snapdev::int_to_hex(*a, true, 2)
+                    + " cannot be kept unencoded.");
+            }
+            mask[c >> 6] |= edhttp_encode_char(c);
+        }
     }
 
-    for(const char *u(in.data()); *u != '\0'; ++u)
+    for(auto const u : in)
     {
-        if((*u >= 'A' && *u <= 'Z')
-        || (*u >= 'a' && *u <= 'z')
-        || (*u >= '0' && *u <= '9')
-        || *u == '.' || *u == '-' || *u == '_'
-        || strchr(accepted, static_cast<unsigned char>(*u)) != nullptr)
+        unsigned char c(u);
+        if(c < 0x80 && (mask[c >> 6] & edhttp_encode_char(c)) != 0)
         {
-            encoded += *u;
+            encoded += u;
         }
         else
         {
             // note that we are encoding spaces as %20 and not +
             // because the + should not be supported anymore
             //
-            encoded += '%';
-            encoded += snapdev::int_to_hex(*u, true, 2);
+            char const hex[3] = {
+                '%',
+                snapdev::g_hex_upper_digits[c >> 4],
+                snapdev::g_hex_upper_digits[c & 0x0F],
+            };
+            encoded.append(hex, sizeof(hex));
         }
     }
 

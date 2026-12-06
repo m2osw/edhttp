@@ -1176,7 +1176,7 @@ CATCH_TEST_CASE("invalid_parametrized_value_list", "[invalid][string]")
 
         CATCH_REQUIRE_FALSE(locale.parse("fr-FR;joke=\"it is\" not", true));
 
-        CATCH_REQUIRE(locale.error_messages() == "item's parameters must be separated by a semicolon.\n");
+        CATCH_REQUIRE(locale.error_messages() == "item's parameters must be separated by a semicolon; found token \"2\" (not) instead.\n");
     }
     CATCH_END_SECTION()
 
@@ -1239,7 +1239,8 @@ CATCH_TEST_CASE("invalid_parametrized_value_list", "[invalid][string]")
         CATCH_REQUIRE_FALSE(alt_svc.parse("h3?=\":443\""));
 
         CATCH_REQUIRE(alt_svc.error_messages() == "a parameter name must be a valid HTTP token.\n"
-                        "unexpected token, skipping to next item.\n");
+                        "unexpected token, skipping to next item.\n"
+                        "nameless bare items are not allowed.\n");
     }
     CATCH_END_SECTION()
 
@@ -1261,7 +1262,7 @@ CATCH_TEST_CASE("invalid_parametrized_value_list", "[invalid][string]")
         CATCH_REQUIRE(alt_svc.error_messages() == "a parameter name must be a valid HTTP token.\n");
 
         CATCH_REQUIRE_FALSE(alt_svc.parse("h3 = ; missing = value"));
-        CATCH_REQUIRE(alt_svc.error_messages() == "unexpected token (59) after the = sign of the bare item.\n");
+        CATCH_REQUIRE(alt_svc.error_messages() == "this bare item cannot be set to an empty value.\n");
 
         CATCH_REQUIRE_FALSE(alt_svc.parse("h3 = 123; color = [token]"));
         CATCH_REQUIRE(alt_svc.error_messages() == "a parameter name must be a valid HTTP token.\n"

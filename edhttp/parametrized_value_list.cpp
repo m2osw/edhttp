@@ -269,7 +269,8 @@ std::cerr << "--- found the double quotes but maybe we are missing the QUOTED ST
                         }
                         c = getc();
                     }
-                    while(c != EOF && c != ',' && c != ';'
+                    while(c != EOF && c != ';'
+                        && ((f_mode & PARAMETRIZED_VALUE_MODE_PARAMETER_VALUE_WITH_COMMA) != 0 ? true : c != ',')
                         && (allow_value == allow_value_t::ALLOW_VALUE_WITHOUT_EQUAL ? c != '=' : true));
                     ungetc(c);
                     f_value = snapdev::trim_string(f_value);
@@ -294,6 +295,7 @@ std::cerr << "--- value?! [" << f_value << "] (" << static_cast<int>(allow_value
                     && c != ' '
                     && c != '\t')
                     {
+std::cerr << "--- ungetc(" << c << ")\n";
                         ungetc(c);
                     }
 std::cerr << "--- token [" << f_value << "] (" << static_cast<int>(f_mode) << ")\n";
@@ -345,6 +347,20 @@ std::cerr << "--- token [" << f_value << "] (" << static_cast<int>(f_mode) << ")
             case token_t::TOK_VALUE:
             case token_t::TOK_QVALUE:
                 part.set_value(f_value);
+                next_token();
+                break;
+
+            case token_t::TOK_SEMICOLON:
+                // empty value; we still set it so the flag (has_value())
+                // is properly set to `true`
+                //
+                if((f_mode & PARAMETRIZED_VALUE_MODE_BARE_ITEM_NON_EMPTY_VALUE) != 0)
+                {
+                    f_error_messages +=
+                          "this bare item cannot be set to an empty value.\n";
+                    return false;
+                }
+                part.set_value(std::string());
                 break;
 
             case token_t::TOK_ERROR:
@@ -359,7 +375,6 @@ std::cerr << "--- token [" << f_value << "] (" << static_cast<int>(f_mode) << ")
                 return false;
 
             }
-            next_token();
         }
         else if((f_mode & (PARAMETRIZED_VALUE_MODE_BARE_ITEM_NAME_ONLY | PARAMETRIZED_VALUE_MODE_BARE_ITEM_NAME_OPTIONAL_VALUE)) == 0)
         {
@@ -390,9 +405,19 @@ std::cerr << "--- token [" << f_value << "] (" << static_cast<int>(f_mode) << ")
                 return false;
             }
 
+            // newer RFCs say to keep the last instance when duplicates are
+            // found; our add_parameter() overwrites earlier instances
+            //
+            // https://www.rfc-editor.org/info/rfc9651/#section-4.2.3.2
+            //
+            // [...]
+            // Note that when duplicate parameter keys are encountered,
+            // all but the last instance are ignored.
+            //
             std::string const param_name(f_value);
 
             next_token();
+std::cerr << "--- token after the parameter name is: " << static_cast<int>(f_token) << "\n";
             if(f_token != token_t::TOK_EQUAL)
             {
                 if((f_mode & PARAMETRIZED_VALUE_MODE_PARAMETER_OPTIONAL_VALUE) == 0)
@@ -402,7 +427,8 @@ std::cerr << "--- token [" << f_value << "] (" << static_cast<int>(f_mode) << ")
                                       + "\" must be assigned a value.\n";
                     return false;
                 }
-                f_value.clear();
+std::cerr << "--- token after the parameter name STILL is: " << static_cast<int>(f_token) << "\n";
+                part.add_parameter_without_value(param_name);
             }
             else if((f_mode & PARAMETRIZED_VALUE_MODE_PARAMETER_NAME_ONLY) != 0)
             {
@@ -421,6 +447,10 @@ std::cerr << "--- token [" << f_value << "] (" << static_cast<int>(f_mode) << ")
                 case token_t::TOK_TOKEN:
                 case token_t::TOK_VALUE:
                 case token_t::TOK_QVALUE:
+std::cerr << "+++ add part parameter [" << param_name << ", " << f_value << "]\n";
+                    part.add_parameter(param_name, f_value);
+
+                    next_token();
                     break;
 
                 default:
@@ -430,19 +460,25 @@ std::cerr << "--- token [" << f_value << "] (" << static_cast<int>(f_mode) << ")
                 }
             }
 
-            part.add_parameter(param_name, f_value);
-
-            next_token();
-
+std::cerr << "--- and now token after the parameter name STILL is: " << static_cast<int>(f_token) << "?\n";
             if(f_token == token_t::TOK_EOF
             || f_token == token_t::TOK_COMMA)
             {
+std::cerr << "--- so we break this one! the next vector error is not here...\n";
                 break;
             }
 
             if(f_token != token_t::TOK_SEMICOLON)
             {
-                f_error_messages += "item's parameters must be separated by a semicolon.\n";
+                f_error_messages += "item's parameters must be separated by a semicolon; found token \""
+                                 + std::to_string(static_cast<int>(f_token))
+                                 + "\""
+                                 + (f_token == token_t::TOK_TOKEN
+                                 || f_token == token_t::TOK_VALUE
+                                 || f_token == token_t::TOK_QVALUE
+                                    ? " (" + f_value + ")"
+                                    : "")
+                                 + " instead.\n";
                 return false;
             }
 
@@ -519,6 +555,7 @@ std::cerr << "--- token [" << f_value << "] (" << static_cast<int>(f_mode) << ")
         for(;;)
         {
             next_token(value_only);
+            bool skip(false);
             switch(f_token)
             {
             case token_t::TOK_EOF:
@@ -528,24 +565,18 @@ std::cerr << "--- token [" << f_value << "] (" << static_cast<int>(f_mode) << ")
             case token_t::TOK_VALUE:
                 if(!parse_parameterized_item())
                 {
-                    // there was an error, we need to skip everything
-                    // up to EOF or the next comma
-                    //
-                    // Note: if a next_token() returns EOF, then calling
-                    //       it again always returns EOF
-                    //
-                    do
-                    {
-                        next_token();
-                    }
-                    while(f_token != token_t::TOK_EOF
-                       && f_token != token_t::TOK_COMMA);
+                    skip = true;
                 }
                 break;
 
             case token_t::TOK_COMMA:
                 // just skip empty items silently
                 //
+                break;
+
+            case token_t::TOK_EQUAL:
+                f_error_messages += "nameless bare items are not allowed.\n";
+                skip = true;
                 break;
 
             default:
@@ -558,6 +589,21 @@ std::cerr << "--- token [" << f_value << "] (" << static_cast<int>(f_mode) << ")
                 }
                 break;
 
+            }
+            if(skip)
+            {
+                // there was an error, we need to skip everything
+                // up to EOF or the next comma
+                //
+                // Note: if a next_token() returns EOF, then calling
+                //       it again always returns EOF
+                //
+                do
+                {
+                    next_token();
+                }
+                while(f_token != token_t::TOK_EOF
+                   && f_token != token_t::TOK_COMMA);
             }
         }
 

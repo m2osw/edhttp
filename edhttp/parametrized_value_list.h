@@ -35,16 +35,19 @@ constexpr parametrized_value_mode_t const   PARAMETRIZED_VALUE_MODE_BARE_ITEM_NA
 constexpr parametrized_value_mode_t const   PARAMETRIZED_VALUE_MODE_BARE_ITEM_VALUE_ONLY           = 0x0004;
 constexpr parametrized_value_mode_t const   PARAMETRIZED_VALUE_MODE_BARE_ITEM_NAME_VALUE           = 0x0008;
 constexpr parametrized_value_mode_t const   PARAMETRIZED_VALUE_MODE_BARE_ITEM_NAME_OPTIONAL_VALUE  = 0x0010;
+constexpr parametrized_value_mode_t const   PARAMETRIZED_VALUE_MODE_BARE_ITEM_NON_EMPTY_VALUE      = 0x0020;
 
-constexpr parametrized_value_mode_t const   PARAMETRIZED_VALUE_MODE_NO_PARAMETERS                  = 0x0020;
-constexpr parametrized_value_mode_t const   PARAMETRIZED_VALUE_MODE_PARAMETER_NAME_ONLY            = 0x0040;
-constexpr parametrized_value_mode_t const   PARAMETRIZED_VALUE_MODE_PARAMETER_MANDATORY_VALUE      = 0x0080;
-constexpr parametrized_value_mode_t const   PARAMETRIZED_VALUE_MODE_PARAMETER_OPTIONAL_VALUE       = 0x0100;
-constexpr parametrized_value_mode_t const   PARAMETRIZED_VALUE_MODE_QUOTED_STRING                  = 0x0200;
-constexpr parametrized_value_mode_t const   PARAMETRIZED_VALUE_MODE_QUOTED_STRING_KEEP_QUOTES      = 0x0400;
-constexpr parametrized_value_mode_t const   PARAMETRIZED_VALUE_MODE_QUOTED_STRING_COOKIE_SEMICOLON = 0x0800;
-constexpr parametrized_value_mode_t const   PARAMETRIZED_VALUE_MODE_QUOTED_STRING_ESCAPE_CHARACTER = 0x1000;
-constexpr parametrized_value_mode_t const   PARAMETRIZED_VALUE_MODE_QUOTE_NON_TOKEN_VALUE          = 0x2000;
+constexpr parametrized_value_mode_t const   PARAMETRIZED_VALUE_MODE_NO_PARAMETERS                  = 0x0040;
+constexpr parametrized_value_mode_t const   PARAMETRIZED_VALUE_MODE_PARAMETER_NAME_ONLY            = 0x0080;
+constexpr parametrized_value_mode_t const   PARAMETRIZED_VALUE_MODE_PARAMETER_MANDATORY_VALUE      = 0x0100;
+constexpr parametrized_value_mode_t const   PARAMETRIZED_VALUE_MODE_PARAMETER_OPTIONAL_VALUE       = 0x0200;
+constexpr parametrized_value_mode_t const   PARAMETRIZED_VALUE_MODE_PARAMETER_VALUE_WITH_COMMA     = 0x0400;
+
+constexpr parametrized_value_mode_t const   PARAMETRIZED_VALUE_MODE_QUOTED_STRING                  = 0x0800;
+constexpr parametrized_value_mode_t const   PARAMETRIZED_VALUE_MODE_QUOTED_STRING_KEEP_QUOTES      = 0x1000;
+constexpr parametrized_value_mode_t const   PARAMETRIZED_VALUE_MODE_QUOTED_STRING_COOKIE_SEMICOLON = 0x2000;
+constexpr parametrized_value_mode_t const   PARAMETRIZED_VALUE_MODE_QUOTED_STRING_ESCAPE_CHARACTER = 0x4000;
+constexpr parametrized_value_mode_t const   PARAMETRIZED_VALUE_MODE_QUOTE_NON_TOKEN_VALUE          = 0x8000;
 
 constexpr parametrized_value_mode_t const   PARAMETRIZED_VALUE_MODE_STRICT_PARAMETRIZED_VALUE_LIST =
                                                   PARAMETRIZED_VALUE_MODE_BARE_ITEM_NAME_OPTIONAL_VALUE
@@ -55,6 +58,7 @@ constexpr parametrized_value_mode_t const   PARAMETRIZED_VALUE_MODE_STRICT_PARAM
 //
 constexpr parametrized_value_mode_t const   PARAMETRIZED_VALUE_MODE_STRICT_ALT_SVC =
                                                   PARAMETRIZED_VALUE_MODE_BARE_ITEM_NAME_VALUE
+                                                | PARAMETRIZED_VALUE_MODE_BARE_ITEM_NON_EMPTY_VALUE
                                                 | PARAMETRIZED_VALUE_MODE_PARAMETER_MANDATORY_VALUE
                                                 | PARAMETRIZED_VALUE_MODE_QUOTED_STRING
                                                 | PARAMETRIZED_VALUE_MODE_QUOTED_STRING_ESCAPE_CHARACTER;
@@ -78,9 +82,12 @@ constexpr parametrized_value_mode_t const   PARAMETRIZED_VALUE_MODE_CACHE_CONTRO
 //
 constexpr parametrized_value_mode_t const   PARAMETRIZED_VALUE_MODE_COOKIE =
                                                   PARAMETRIZED_VALUE_MODE_BARE_ITEM_NAME_VALUE
-                                                | PARAMETRIZED_VALUE_MODE_QUOTED_STRING
-                                                | PARAMETRIZED_VALUE_MODE_QUOTED_STRING_KEEP_QUOTES
-                                                | PARAMETRIZED_VALUE_MODE_QUOTED_STRING_COOKIE_SEMICOLON;
+                                                | PARAMETRIZED_VALUE_MODE_PARAMETER_OPTIONAL_VALUE
+                                                | PARAMETRIZED_VALUE_MODE_PARAMETER_VALUE_WITH_COMMA
+                                                | PARAMETRIZED_VALUE_MODE_QUOTE_NON_TOKEN_VALUE;
+                                                //| PARAMETRIZED_VALUE_MODE_QUOTED_STRING
+                                                //| PARAMETRIZED_VALUE_MODE_QUOTED_STRING_KEEP_QUOTES
+                                                //| PARAMETRIZED_VALUE_MODE_QUOTED_STRING_COOKIE_SEMICOLON;
 
 // languages are defined with a name viewed as a value
 // and an optional q=... parameter
