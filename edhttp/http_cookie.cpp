@@ -570,28 +570,29 @@ void http_cookie::set_expires(time_t date_time)
 }
 
 
-/** \brief This function sets the expiration date seconds in the future.
+/** \brief This function sets the expiration date \p seconds in the future.
  *
  * This function is most often the one used and allows you to set the
- * expiration date of the cookie the specified number of seconds in
+ * expiration date of the cookie the specified number of \p seconds in
  * the future.
  *
- * The function makes use of the snap child start date plus that number
- * of seconds, but it sends the cookie with an Expire field (i.e. we do
- * not make use of the Max-Age field.)
+ * The function makes use of the time() as the current date plus that number
+ * of \p seconds. The cookie is sent with both, the `Expires` and `Max-Age`
+ * fields. However, `Max-Age` is output only if positive. To delete a
+ * cookie, we still make use of the Jan 1, 1970 date in `Expires`.
  *
  * \note
- * If the HTTP cookie object was passed a pointer to the snap child
- * object, then the request start date is used, otherwise the current
- * date is used as the fallback.
+ * If \p seconds is a negative number, then the cookie is marked for
+ * deletion. This is not in the RFC, but is somewhat conventional.
  *
  * \param[in] seconds  The number of seconds from now when the cookie expires.
  *
- * \sa set_expire();
- * \sa get_expires();
- * \sa set_delete();
- * \sa set_session();
- * \sa get_type();
+ * \sa set_expire()
+ * \sa get_expires()
+ * \sa set_delete()
+ * \sa set_session()
+ * \sa get_type()
+ * \sa to_set_cookie_header()
  */
 void http_cookie::set_expires_in(std::int64_t seconds)
 {
@@ -602,8 +603,15 @@ void http_cookie::set_expires_in(std::int64_t seconds)
         seconds = COOKIE_MAXIMUM_TIMEOUT;
     }
 
-    time_t const now(time(nullptr));
-    f_expires = now + seconds;
+    if(seconds < 0)
+    {
+        f_expires = 0;
+    }
+    else
+    {
+        time_t const now(time(nullptr));
+        f_expires = now + seconds;
+    }
 }
 
 
@@ -872,11 +880,11 @@ http_same_site_t http_cookie::get_same_site() const
  *
  * \return The expiration date of this cookie.
  *
- * \sa set_expires();
- * \sa set_expires_in();
- * \sa set_delete();
- * \sa set_session();
- * \sa get_type();
+ * \sa set_expires()
+ * \sa set_expires_in()
+ * \sa set_delete()
+ * \sa set_session()
+ * \sa get_type()
  */
 time_t http_cookie::get_expires() const
 {
@@ -1395,6 +1403,15 @@ bool http_cookie::from_set_cookie_header(std::string const & header)
         case 'M':
             if(snapdev::compare_upper_exact_switch_string<"MAX-AGE">(p.first))
             {
+                // Note: the RFC says:
+                //
+                //     max-age-av = "Max-Age=" non-zero-digit *DIGIT
+                //
+                // but in the wild wild world, we often see 0 or even negative
+                // numbers used to delete a cookie, which makes sense and
+                // as such we accept all numbers which the set_expires_in()
+                // handles as expected.
+                //
                 std::int64_t seconds(0);
                 if(p.second.has_value()
                 && advgetopt::validator_integer::convert_string(p.second.value(), seconds))
