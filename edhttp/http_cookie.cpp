@@ -336,7 +336,10 @@ void http_cookie::set_domain(std::string domain)
 
             // the URI is invalid or it doesn't end with a known TLD
             //
-            throw cookie_parse_exception("invalid domain name (unknown TLD).");
+            throw cookie_parse_exception(
+                      "invalid domain name (unknown TLD--error code: "
+                    + std::to_string(static_cast<int>(r))
+                    + ").");
         }
     }
 
@@ -1392,26 +1395,11 @@ bool http_cookie::from_set_cookie_header(std::string const & header)
         case 'M':
             if(snapdev::compare_upper_exact_switch_string<"MAX-AGE">(p.first))
             {
-                if(!p.second.has_value()
-                || p.second.value().empty())
+                std::int64_t seconds(0);
+                if(p.second.has_value()
+                && advgetopt::validator_integer::convert_string(p.second.value(), seconds))
                 {
-                    f_error_messages += "the \"Max-Age\" parameter must be given a value.\n";
-                }
-                else if(p.first[0] < '1' || p.first[0] > '9')
-                {
-                    f_error_messages += "the \"Max-Age\" parameter must start with a non-zero digit.\n";
-                }
-                else
-                {
-                    std::int64_t seconds(0);
-                    if(advgetopt::validator_integer::convert_string(p.second.value(), seconds))
-                    {
-                        set_expires_in(seconds);
-                    }
-                    else
-                    {
-                        f_error_messages += "the \"Max-Age\" parameter must be a valid integral number.\n";
-                    }
+                    set_expires_in(seconds);
                 }
             }
             break;

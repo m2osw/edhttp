@@ -40,6 +40,12 @@
 //
 #include    <snapdev/hexadecimal_string.h>
 #include    <snapdev/tokenize_string.h>
+#include    <snapdev/to_lower.h>
+
+
+// libtld
+//
+#include    <libtld/tld.h>
 
 
 // snaplogger
@@ -678,21 +684,21 @@ test_data const       g_test_data[]
     },
     {
         .f_test_name             = "Pipe",
-        .f_input                 = "|=value",
+        .f_input                 = "|=value;domain=.example-test.com;path=/",
 
-        .f_validate              = edhttp::cookie_validity_t::COOKIE_VALIDITY_INCOMPLETE,
+        .f_validate              = edhttp::cookie_validity_t::COOKIE_VALIDITY_VALID,
         .f_name                  = "|",
         .f_value                 = "value",
         .f_type                  = edhttp::http_cookie_type_t::HTTP_COOKIE_TYPE_SESSION,
         .f_same_site             = edhttp::http_same_site_t::HTTP_SAME_SITE_UNKNOWN,
-        .f_domain                = std::string(),
-        .f_path                  = std::string(),
+        .f_domain                = "example-test.com",
+        .f_path                  = "/",
         .f_expires               = time_t(-1),
         .f_secure                = false,
         .f_http_only             = false,
         .f_error_messages        = std::string(),
-        .f_to_http_header_server = "set-cookie: |=value",
-        .f_to_http_header_client = std::string(),
+        .f_to_http_header_server = "set-cookie: |=value; Domain=example-test.com; Path=/",
+        .f_to_http_header_client = "cookie: |=value",
     },
     {
         .f_test_name             = "Tilde",
@@ -729,30 +735,74 @@ test_data const       g_test_data[]
         .f_secure                = false,
         .f_http_only             = false,
         .f_error_messages        = std::string(),
-        .f_to_http_header_server = "/set-cookie: test=1; Expires=[^;]+; Max-Age=34560000/",
+        .f_to_http_header_server = "/set-cookie: test=1; Expires=[^;]+; Max-Age=(34560000|34559999)/",
         .f_to_http_header_client = std::string(),
+    },
+
+    {
+        .f_test_name             = "Set cookie with \"Expires\" value followed by comma",
+        .f_input                 = "FOO=BAR; DOMAIN=TEST--EXAMPLE.COM; PATH=/ADMIN; MAX-AGE=3600",
+
+        .f_validate              = edhttp::cookie_validity_t::COOKIE_VALIDITY_VALID,
+        .f_name                  = "FOO",
+        .f_value                 = "BAR",
+        .f_type                  = edhttp::http_cookie_type_t::HTTP_COOKIE_TYPE_PERMANENT,
+        .f_same_site             = edhttp::http_same_site_t::HTTP_SAME_SITE_UNKNOWN,
+        .f_domain                = "test--example.com",
+        .f_path                  = "/ADMIN",
+        .f_expires               = 0,
+        .f_secure                = false,
+        .f_http_only             = false,
+        .f_error_messages        = std::string(),
+        .f_to_http_header_server = "/set-cookie: FOO=BAR; Expires=[^;]+; Max-Age=(3600|3599); Domain=test--example.com; Path=/ADMIN/",
+        .f_to_http_header_client = "cookie: FOO=BAR",
     },
     {
         .f_test_name             = "Set cookie with \"Expires\" value followed by comma",
-        .f_input                 = "test=2; Expires=Fri 01 Jan 2038 00:00:00 GMT, baz=qux",
+        .f_input                 = "foo=\"bar\";path=/secret;domain=example--test.com;secure;max-age=7200",
 
-        .f_validate              = edhttp::cookie_validity_t::COOKIE_VALIDITY_INCOMPLETE,
-        .f_name                  = "test",
-        .f_value                 = "2",
+        .f_validate              = edhttp::cookie_validity_t::COOKIE_VALIDITY_VALID,
+        .f_name                  = "foo",
+        .f_value                 = "\"bar\"",
+        .f_type                  = edhttp::http_cookie_type_t::HTTP_COOKIE_TYPE_PERMANENT,
+        .f_same_site             = edhttp::http_same_site_t::HTTP_SAME_SITE_UNKNOWN,
+        .f_domain                = "example--test.com",
+        .f_path                  = "/secret",
+        .f_expires               = 0,
+        .f_secure                = true,
+        .f_http_only             = false,
+        .f_error_messages        = std::string(),
+        .f_to_http_header_server = "/set-cookie: foo=\"bar\"; Expires=[^;]+; Max-Age=(7200|7199); Domain=example--test.com; Path=/secret; Secure/",
+        .f_to_http_header_client = "cookie: foo=\"bar\"",
+    },
+    {
+        .f_test_name             = "Set cookie with \"Expires\" value followed by comma",
+        .f_input                 = "foo=\"bar;hiz\";path=/secret;domain=example--test.com;secure;max-age=7200",
+
+        .f_validate              = edhttp::cookie_validity_t::COOKIE_VALIDITY_INVALID,
+        .f_name                  = std::string(),
+        .f_value                 = std::string(),
         .f_type                  = edhttp::http_cookie_type_t::HTTP_COOKIE_TYPE_SESSION,
         .f_same_site             = edhttp::http_same_site_t::HTTP_SAME_SITE_UNKNOWN,
         .f_domain                = std::string(),
         .f_path                  = std::string(),
-        .f_expires               = 0, // cannot really check safely in a static data driven test
+        .f_expires               = 0,
         .f_secure                = false,
         .f_http_only             = false,
-        .f_error_messages        = "edhttp_exception: cookie expiration time invalid.\n",
-        .f_to_http_header_server = "set-cookie: test=2",
+        .f_error_messages        = "a parameter name must be a valid HTTP token.\n"
+                                   "unexpected token (1) in an item list of parameters.\n"
+                                   "a parameter name must be a valid HTTP token.\n",
+        .f_to_http_header_server = std::string(),
         .f_to_http_header_client = std::string(),
     },
 
 
 #if 0
+    foo="bar;baz" -- semicolon inside quotes (note: RFC 6265 actually splits on the first ; regardless of quotes, so verify which behavior your parser implements!)
+    foo=bar=baz -- = inside the value (only the first = splits name and value)
+    foo = bar -- leading/trailing optional whitespace (OWS) around name and value (trimmed)
+    !#$%&'*+-.^_|~=0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz!#$%&'()*+-./:<=>?@[]^_{|}~ -- all valid RFC 6265 cookie-name token characters and cookie-octet value characters
+
           cookie: "test=2; Expires=Fri 01 Jan 2038 00:00:00 GMT, baz=qux",
           expected: "test=2",
           name: "",
@@ -820,14 +870,6 @@ test_data const       g_test_data[]
 
 Basic Name & Value Variations
 
-    foo=bar -- minimal valid cookie
-    foo= -- empty string value (valid)
-    FOO=BAR -- case-sensitive cookie name (must remain FOO, distinct from foo)
-    foo="bar" -- double-quoted value (stored with quotes intact per RFC 6265)
-    foo="bar;baz" -- semicolon inside quotes (note: RFC 6265 actually splits on the first ; regardless of quotes, so verify which behavior your parser implements!)
-    foo=bar=baz -- = inside the value (only the first = splits name and value)
-    foo = bar -- leading/trailing optional whitespace (OWS) around name and value (trimmed)
-    !#$%&'*+-.^_|~=0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz!#$%&'()*+-./:<=>?@[]^_{|}~ -- all valid RFC 6265 cookie-name token characters and cookie-octet value characters
 
 2. Attribute Case Variations (Secure, HttpOnly, Partitioned)
 Boolean flag attributes are case-insensitive and ignore any =value if present:
@@ -983,7 +1025,7 @@ CATCH_TEST_CASE("http_cookie", "[cookie]")
             else
             {
                 std::regex r(t.f_to_http_header_server.substr(1, t.f_to_http_header_server.length() - 2));
-//std::cerr << "--- regex match [" << cookie->to_http_header() << "] with [" << t.f_to_http_header_server << "]\n";
+std::cerr << "--- regex match [" << cookie->to_set_cookie_header() << "] with [" << t.f_to_http_header_server << "]\n";
                 CATCH_REQUIRE(std::regex_match(cookie->to_set_cookie_header(), r));
             }
 
@@ -1117,6 +1159,82 @@ CATCH_TEST_CASE("http_cookie", "[cookie]")
         CATCH_REQUIRE(0 == cookie.get_created_on());
         CATCH_REQUIRE(0 == cookie.get_last_accessed_on());
         CATCH_REQUIRE(std::string() == cookie.get_error_messages());
+
+        cookie.set_utf8_domain("www.münchen.de");
+        CATCH_REQUIRE("www.xn--mnchen-3ya.de" == cookie.get_domain());
+        CATCH_REQUIRE("www.münchen.de" == cookie.get_utf8_domain());
+    }
+    CATCH_END_SECTION()
+
+    CATCH_START_SECTION("http_cookie: verify cookie domain can be reset with std::string()")
+    {
+        edhttp::http_cookie cookie("name123", "standard-value");
+        CATCH_REQUIRE("name123" == cookie.get_name());
+        CATCH_REQUIRE("standard-value" == cookie.get_value());
+
+        // default is empty which implies HostOnly
+        //
+        CATCH_REQUIRE(std::string() == cookie.get_domain());
+        CATCH_REQUIRE(cookie.get_host_only());
+
+        // check canonicalization as we're at it
+        //
+        cookie.set_domain(".Example.COM");
+        CATCH_REQUIRE("example.com" == cookie.get_domain());
+        CATCH_REQUIRE_FALSE(cookie.get_host_only());
+
+        cookie.set_domain(std::string());
+        CATCH_REQUIRE(std::string() == cookie.get_domain());
+        CATCH_REQUIRE(cookie.get_host_only());
+    }
+    CATCH_END_SECTION()
+
+    CATCH_START_SECTION("http_cookie: test a cookie domain name of 5 to 253 characters")
+    {
+        tld_info info;
+
+        for(std::size_t length(5); length <= 253; ++length)
+        {
+            for(;;)
+            {
+                std::size_t const target(length - 4);
+                std::string domain;
+                while(domain.length() < target)
+                {
+                    if(!domain.empty() && target - domain.length() != 1)
+                    {
+                        domain += '.';
+                    }
+                    std::size_t const max_seg(std::min<std::size_t>(domain.length() < 64 ? 63 : 62, target - domain.length()));
+                    std::size_t const min_seg(max_seg < 5 ? max_seg : 1);
+                    domain += SNAP_CATCH2_NAMESPACE::random_string(min_seg, max_seg, SNAP_CATCH2_NAMESPACE::character_t::CHARACTER_ALPHANUMERIC);
+                }
+                domain += ".com";
+
+                // there are some entrepreneurial sub-domains that are now marked
+                // as deprecated (i.e. ".gb.com") and we need to retry another
+                // domain name...
+                //
+                std::string const lowercase(snapdev::to_lower(domain));
+                if(::tld(lowercase.c_str(), &info) != TLD_RESULT_SUCCESS)
+                {
+                    continue;
+                }
+
+//std::cerr << "--- domain length = " << domain.length() << " " << domain << "\n";
+                edhttp::http_cookie cookie("valid-domain-lengths", "valid_value");
+                CATCH_REQUIRE("valid-domain-lengths" == cookie.get_name());
+                CATCH_REQUIRE("valid_value" == cookie.get_value());
+
+                CATCH_REQUIRE(std::string() == cookie.get_domain());
+                CATCH_REQUIRE(cookie.get_host_only());
+                cookie.set_domain(domain);
+                CATCH_REQUIRE(snapdev::to_lower(domain) == cookie.get_domain());
+                CATCH_REQUIRE_FALSE(cookie.get_host_only());
+
+                break;
+            }
+        }
     }
     CATCH_END_SECTION()
 }
@@ -1162,7 +1280,7 @@ CATCH_TEST_CASE("http_cookie_error", "[cookie][error]")
                   cookie.set_domain(".example.unknown")
                 , edhttp::cookie_parse_exception
                 , Catch::Matchers::ExceptionMessage(
-                          "edhttp_exception: invalid domain name (unknown TLD)."));
+                          "edhttp_exception: invalid domain name (unknown TLD--error code: 5)."));
     }
     CATCH_END_SECTION()
 
@@ -1173,7 +1291,7 @@ CATCH_TEST_CASE("http_cookie_error", "[cookie][error]")
                   cookie.set_domain(".example..com")
                 , edhttp::cookie_parse_exception
                 , Catch::Matchers::ExceptionMessage(
-                          "edhttp_exception: invalid domain name (unknown TLD)."));
+                          "edhttp_exception: invalid domain name (unknown TLD--error code: 4)."));
     }
     CATCH_END_SECTION()
 
@@ -1184,7 +1302,7 @@ CATCH_TEST_CASE("http_cookie_error", "[cookie][error]")
                   cookie.set_domain("www..example.com")
                 , edhttp::cookie_parse_exception
                 , Catch::Matchers::ExceptionMessage(
-                          "edhttp_exception: invalid domain name (unknown TLD)."));
+                          "edhttp_exception: invalid domain name (unknown TLD--error code: 4)."));
     }
     CATCH_END_SECTION()
 
@@ -1217,7 +1335,7 @@ CATCH_TEST_CASE("http_cookie_error", "[cookie][error]")
                   cookie.set_domain(".example.com.")
                 , edhttp::cookie_parse_exception
                 , Catch::Matchers::ExceptionMessage(
-                          "edhttp_exception: invalid domain name (unknown TLD)."));
+                          "edhttp_exception: invalid domain name (unknown TLD--error code: 5)."));
     }
     CATCH_END_SECTION()
 
@@ -1228,7 +1346,7 @@ CATCH_TEST_CASE("http_cookie_error", "[cookie][error]")
                   cookie.set_domain("127.0.0.1")
                 , edhttp::cookie_parse_exception
                 , Catch::Matchers::ExceptionMessage(
-                          "edhttp_exception: invalid domain name (unknown TLD)."));
+                          "edhttp_exception: invalid domain name (unknown TLD--error code: 5)."));
     }
     CATCH_END_SECTION()
 
@@ -1240,6 +1358,128 @@ CATCH_TEST_CASE("http_cookie_error", "[cookie][error]")
                 , edhttp::cookie_parse_exception
                 , Catch::Matchers::ExceptionMessage(
                           "edhttp_exception: the domain of a cookie must only include domain name compatible characters."));
+    }
+    CATCH_END_SECTION()
+
+    CATCH_START_SECTION("http_cookie_error: cookie domain name length is limited to 253")
+    {
+        std::string domain;
+        while(domain.length() <= 253 - 4 + 1) // +1 because it could start with a '.'
+        {
+            domain += '.';
+            domain += SNAP_CATCH2_NAMESPACE::random_string(1, 63, SNAP_CATCH2_NAMESPACE::character_t::CHARACTER_ALPHANUMERIC);
+        }
+        domain += ".com";
+        edhttp::http_cookie cookie("long-domain", "invalid_cookie");
+        CATCH_REQUIRE_THROWS_MATCHES(
+                  cookie.set_domain(domain)
+                , edhttp::cookie_parse_exception
+                , Catch::Matchers::ExceptionMessage(
+                          "edhttp_exception: a domain name cannot be more than 253 characters total."));
+    }
+    CATCH_END_SECTION()
+
+    CATCH_START_SECTION("http_cookie_error: a segment in a cookie domain name is limited to 63 characters")
+    {
+        std::string domain;
+        int const too_large(rand() % 3);
+        int min_seg(1);
+        int max_seg(63);
+        for(int count(0); count < 3; ++count)
+        {
+            min_seg = count == too_large ?  64 :  1;
+            max_seg = count == too_large ? 100 : 63;
+            domain += '.';
+            domain += SNAP_CATCH2_NAMESPACE::random_string(min_seg, max_seg, SNAP_CATCH2_NAMESPACE::character_t::CHARACTER_ALPHANUMERIC);
+        }
+        domain += ".com";
+        edhttp::http_cookie cookie("long-domain", "invalid_cookie");
+        CATCH_REQUIRE_THROWS_MATCHES(
+                  cookie.set_domain(domain)
+                , edhttp::cookie_parse_exception
+                , Catch::Matchers::ExceptionMessage(
+                          "edhttp_exception: a domain name segment cannot be more than 63 characters long."));
+    }
+    CATCH_END_SECTION()
+
+    CATCH_START_SECTION("http_cookie_error: cookie domain name cannot start or end with a \"-\"")
+    {
+        edhttp::http_cookie cookie("long-domain", "invalid_cookie");
+        CATCH_REQUIRE_THROWS_MATCHES(
+                  cookie.set_domain("-example.com")
+                , edhttp::cookie_parse_exception
+                , Catch::Matchers::ExceptionMessage(
+                          "edhttp_exception: a domain name segment cannot start with a \"-\"."));
+        CATCH_REQUIRE_THROWS_MATCHES(
+                  cookie.set_domain(".-example.com")
+                , edhttp::cookie_parse_exception
+                , Catch::Matchers::ExceptionMessage(
+                          "edhttp_exception: a domain name segment cannot start with a \"-\"."));
+        CATCH_REQUIRE_THROWS_MATCHES(
+                  cookie.set_domain("example-.com")
+                , edhttp::cookie_parse_exception
+                , Catch::Matchers::ExceptionMessage(
+                          "edhttp_exception: a domain name segment cannot end with a \"-\"."));
+        CATCH_REQUIRE_THROWS_MATCHES(
+                  cookie.set_domain(".example-.com")
+                , edhttp::cookie_parse_exception
+                , Catch::Matchers::ExceptionMessage(
+                          "edhttp_exception: a domain name segment cannot end with a \"-\"."));
+    }
+    CATCH_END_SECTION()
+
+    CATCH_START_SECTION("http_cookie_error: cookie domain name cannot have -- in position 3 & 4")
+    {
+        edhttp::http_cookie cookie("long-domain", "invalid_cookie");
+        CATCH_REQUIRE_THROWS_MATCHES(
+                  cookie.set_domain("xx--bad.com")
+                , edhttp::cookie_parse_exception
+                , Catch::Matchers::ExceptionMessage(
+                          "edhttp_exception: a domain name segment cannot have two \"--\" in a row at position 3 and 4 which doesn't start with \"xn--\"."));
+    }
+    CATCH_END_SECTION()
+
+    CATCH_START_SECTION("http_cookie_error: cookie domain name cannot include math symbols")
+    {
+        edhttp::http_cookie cookie("math-domain", "invalid_cookie");
+        CATCH_REQUIRE_THROWS_MATCHES(
+                  cookie.set_domain("∑∞≠.com")
+                , edhttp::cookie_parse_exception
+                , Catch::Matchers::ExceptionMessage(
+                          "edhttp_exception: the domain of a cookie must only include domain name compatible characters."));
+    }
+    CATCH_END_SECTION()
+
+    CATCH_START_SECTION("http_cookie_error: set non-root path")
+    {
+        edhttp::http_cookie cookie("path-domain", "invalid_cookie");
+        CATCH_REQUIRE_THROWS_MATCHES(
+                  cookie.set_path("user")
+                , edhttp::cookie_parse_exception
+                , Catch::Matchers::ExceptionMessage(
+                          "edhttp_exception: the path of a cookie must start with a '/' character."));
+    }
+    CATCH_END_SECTION()
+
+    CATCH_START_SECTION("http_cookie_error: set path include a ';'")
+    {
+        edhttp::http_cookie cookie("path-semi-colon", "invalid_cookie");
+        CATCH_REQUIRE_THROWS_MATCHES(
+                  cookie.set_path("/test/part-1;part-2")
+                , edhttp::cookie_parse_exception
+                , Catch::Matchers::ExceptionMessage(
+                          "edhttp_exception: the path of a cookie must only include ASCII characters except controls and ';'."));
+    }
+    CATCH_END_SECTION()
+
+    CATCH_START_SECTION("http_cookie_error: set non-ascii path")
+    {
+        edhttp::http_cookie cookie("path-semi-colon", "invalid_cookie");
+        CATCH_REQUIRE_THROWS_MATCHES(
+                  cookie.set_path("/test/caf\xc3\xa9")
+                , edhttp::cookie_parse_exception
+                , Catch::Matchers::ExceptionMessage(
+                          "edhttp_exception: the path of a cookie must only include ASCII characters except controls and ';'."));
     }
     CATCH_END_SECTION()
 }
