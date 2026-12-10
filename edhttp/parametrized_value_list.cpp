@@ -453,6 +453,15 @@ std::cerr << "+++ add part parameter [" << param_name << ", " << f_value << "]\n
                     next_token();
                     break;
 
+                case token_t::TOK_EOF:
+                case token_t::TOK_COMMA:
+                case token_t::TOK_SEMICOLON:
+                    // if the equal sign is not followed by a value,
+                    // then use an empty string instead
+                    //
+                    part.add_parameter(param_name, std::string());
+                    break;
+
                 default:
                     f_error_messages += "unexpected token after the = sign to assign a parameter's value.\n";
                     return false;
@@ -482,7 +491,11 @@ std::cerr << "--- so we break this one! the next vector error is not here...\n";
                 return false;
             }
 
-            next_token();
+            do
+            {
+                next_token();
+            }
+            while(f_token == token_t::TOK_SEMICOLON);
 
             if(f_token == token_t::TOK_EOF
             || f_token == token_t::TOK_COMMA)
@@ -512,7 +525,11 @@ std::cerr << "--- so we break this one! the next vector error is not here...\n";
             {
                 if(f_token == token_t::TOK_SEMICOLON)
                 {
-                    next_token();
+                    do
+                    {
+                        next_token();
+                    }
+                    while(f_token == token_t::TOK_SEMICOLON);
                     if(f_token != token_t::TOK_EOF
                     && f_token != token_t::TOK_COMMA)
                     {

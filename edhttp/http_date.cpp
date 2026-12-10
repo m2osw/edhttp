@@ -219,7 +219,7 @@ std::string date_to_string(time_t seconds, date_format_t date_format)
                << std::setw(2) << time_info.tm_min
                << ':'
                << std::setw(2) << time_info.tm_sec
-               << " +0000";
+               << " GMT";
             return ss.str();
         }
         break;

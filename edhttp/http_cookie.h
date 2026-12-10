@@ -88,7 +88,7 @@ public:
     void                set_created_on(time_t t);
     void                update_last_accessed_on();
 
-    cookie_validity_t   validate() const;
+    cookie_validity_t   validate(bool verify_completeness) const;
     std::string const & get_name() const;
     std::string const & get_value() const;
     http_cookie_type_t  get_type() const;

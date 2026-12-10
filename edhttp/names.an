@@ -8,7 +8,6 @@ accepted_characters_cookie="/~:[]@!$&'()*+,="
 accepted_characters_value="!#$%&'()*+-./:<=>?@[]^_`{|}~"
 application_www_form_urlencoded="application/x-www-form-urlencoded"
 http_1_1="HTTP/1.1"
-jan1_1970="Thu, 01-Jan-1970 00:00:01 GMT"
 
 field_alt_svc=alt-svc
 field_authorization=authorization
@@ -65,6 +64,7 @@ param_null=null
 param_partitioned=Partitioned
 param_path=Path
 param_quoted_printable=quoted-printable
+param_same_site=SameSite
 param_secure=Secure
 
 part_anchor=anchor
@@ -97,5 +97,10 @@ scheme_smtp=smtp
 scheme_gopher=gopher
 scheme_tcp=tcp
 scheme_udp=udp
+
+value_jan1_1970="Thu, 01 Jan 1970 00:00:01 GMT"
+value_same_site_lax="Lax"
+value_same_site_none="None"
+value_same_site_strict="Strict"
 
 # vim: syntax=dosini

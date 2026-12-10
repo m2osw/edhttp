@@ -442,16 +442,6 @@ bool domain_cookies::add(http_cookie::pointer_t cookie, http_request::pointer_t 
     if(name.length() >= 7
     && snapdev::compare_upper_starts_with_string<"__HOST-">(name))
     {
-        if(!snapdev::compare_starts_with_string<"__Host-">(name))
-        {
-            SNAP_LOG_ERROR
-                << "invalid __Host-... cookie found; the name prefix has incorrect case (\""
-                << name
-                << "\" instead of \"__Host-\"."
-                << SNAP_LOG_SEND;
-            return false;
-        }
-
         // the "__Host-..." introducer means we must have:
         //  * the exact path "/",
         //  * no domain, and
@@ -482,16 +472,6 @@ bool domain_cookies::add(http_cookie::pointer_t cookie, http_request::pointer_t 
     else if(name.length() >= 9
          && snapdev::compare_upper_starts_with_string<"__SECURE-">(name))
     {
-        if(!snapdev::compare_starts_with_string<"__Secure-">(name))
-        {
-            SNAP_LOG_ERROR
-                << "invalid __Secure-... cookie found; the name prefix has incorrect case (\""
-                << name
-                << "\" instead of \"__Secure-\"."
-                << SNAP_LOG_SEND;
-            return false;
-        }
-
         // the "__Secure-..." introducer means we must have the Secure flag
         //
         if(!cookie->get_secure())
