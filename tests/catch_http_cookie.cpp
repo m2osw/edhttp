@@ -43,6 +43,11 @@
 #include    <snapdev/to_lower.h>
 
 
+// libaddr
+//
+#include    <libaddr/addr_parser.h>
+
+
 // libtld
 //
 #include    <libtld/tld.h>
@@ -98,7 +103,7 @@ struct test_data
 
 test_data const       g_test_data[]
 {
-    // many of these tests are taken from the wpt project:
+    // some of these tests were taken from the wpt project:
     //
     //   https://github.com/web-platform-tests/wpt
     //
@@ -313,6 +318,63 @@ test_data const       g_test_data[]
         .f_secure                = false,
         .f_http_only             = false,
         .f_error_messages        = std::string(),
+        .f_to_http_header_server = std::string(),
+        .f_to_http_header_client = std::string(),
+    },
+    {
+        .f_test_name             = "Value cannot include \" character",
+        .f_input                 = "test9=bad\"value; domain=example.com; path=/valid",
+
+        .f_validate              = edhttp::cookie_validity_t::COOKIE_VALIDITY_INVALID,
+        .f_name                  = std::string(),
+        .f_value                 = std::string(),
+        .f_type                  = edhttp::http_cookie_type_t::HTTP_COOKIE_TYPE_SESSION,
+        .f_same_site             = edhttp::http_same_site_t::HTTP_SAME_SITE_UNKNOWN,
+        .f_domain                = std::string(),
+        .f_path                  = std::string(),
+        .f_expires               = time_t(-1),
+        .f_partitioned           = false,
+        .f_secure                = false,
+        .f_http_only             = false,
+        .f_error_messages        = "cookie values are limited to visible ASCII characters except '\",;\\'.\n",
+        .f_to_http_header_server = std::string(),
+        .f_to_http_header_client = std::string(),
+    },
+    {
+        .f_test_name             = "Set-Cookie accepts a single cookie, but the commas are taken as part of the first cookie value if it's not the first character",
+        .f_input                 = "cookie1=one,cookie2=two,cookie3=three",
+
+        .f_validate              = edhttp::cookie_validity_t::COOKIE_VALIDITY_INVALID,
+        .f_name                  = std::string(),
+        .f_value                 = std::string(),
+        .f_type                  = edhttp::http_cookie_type_t::HTTP_COOKIE_TYPE_SESSION,
+        .f_same_site             = edhttp::http_same_site_t::HTTP_SAME_SITE_UNKNOWN,
+        .f_domain                = std::string(),
+        .f_path                  = std::string(),
+        .f_expires               = time_t(-1),
+        .f_partitioned           = false,
+        .f_secure                = false,
+        .f_http_only             = false,
+        .f_error_messages        = "cookie values are limited to visible ASCII characters except '\",;\\'.\n",
+        .f_to_http_header_server = std::string(),
+        .f_to_http_header_client = std::string(),
+    },
+    {
+        .f_test_name             = "Set-Cookie accepts a single cookie, can be tested with empty values",
+        .f_input                 = "empty1=,empty2=,empty3=",
+
+        .f_validate              = edhttp::cookie_validity_t::COOKIE_VALIDITY_INVALID,
+        .f_name                  = std::string(),
+        .f_value                 = std::string(),
+        .f_type                  = edhttp::http_cookie_type_t::HTTP_COOKIE_TYPE_SESSION,
+        .f_same_site             = edhttp::http_same_site_t::HTTP_SAME_SITE_UNKNOWN,
+        .f_domain                = std::string(),
+        .f_path                  = std::string(),
+        .f_expires               = time_t(-1),
+        .f_partitioned           = false,
+        .f_secure                = false,
+        .f_http_only             = false,
+        .f_error_messages        = "only one cookie can be defined in a \"Set-Cookie\" header.\n",
         .f_to_http_header_server = std::string(),
         .f_to_http_header_client = std::string(),
     },
@@ -724,14 +786,14 @@ test_data const       g_test_data[]
         .f_value                 = "value",
         .f_type                  = edhttp::http_cookie_type_t::HTTP_COOKIE_TYPE_SESSION,
         .f_same_site             = edhttp::http_same_site_t::HTTP_SAME_SITE_UNKNOWN,
-        .f_domain                = std::string(),
+        .f_domain                = "example.com",
         .f_path                  = std::string(),
         .f_expires               = time_t(-1),
         .f_partitioned           = false,
         .f_secure                = false,
         .f_http_only             = false,
         .f_error_messages        = std::string(),
-        .f_to_http_header_server = "set-cookie: '=value",
+        .f_to_http_header_server = "set-cookie: '=value; Domain=example.com",
         .f_to_http_header_client = std::string(),
     },
     {
@@ -755,22 +817,41 @@ test_data const       g_test_data[]
     },
     {
         .f_test_name             = "Pipe",
-        .f_input                 = "|=value;domain=.example-test.com;path=/",
+        .f_input                 = "|=value;domain=.example-test.com;path=/;max-age=3600;expires=Thu, 01 Jan 1970 00:00:00 GMT",
 
         .f_validate              = edhttp::cookie_validity_t::COOKIE_VALIDITY_VALID,
         .f_name                  = "|",
         .f_value                 = "value",
-        .f_type                  = edhttp::http_cookie_type_t::HTTP_COOKIE_TYPE_SESSION,
+        .f_type                  = edhttp::http_cookie_type_t::HTTP_COOKIE_TYPE_PERMANENT,
         .f_same_site             = edhttp::http_same_site_t::HTTP_SAME_SITE_UNKNOWN,
         .f_domain                = "example-test.com",
+        .f_path                  = "/",
+        .f_expires               = 0,
+        .f_partitioned           = false,
+        .f_secure                = false,
+        .f_http_only             = false,
+        .f_error_messages        = std::string(),
+        .f_to_http_header_server = "/set-cookie: \\|=value; Expires=[^;]+ GMT; Max-Age=(3600|3599); Domain=example-test.com; Path=//",
+        .f_to_http_header_client = "cookie: |=value",
+    },
+    {
+        .f_test_name             = "Pipe with bad domain",
+        .f_input                 = "|=through;domain=.-bad-.com;path=/",
+
+        .f_validate              = edhttp::cookie_validity_t::COOKIE_VALIDITY_INCOMPLETE,
+        .f_name                  = "|",
+        .f_value                 = "through",
+        .f_type                  = edhttp::http_cookie_type_t::HTTP_COOKIE_TYPE_SESSION,
+        .f_same_site             = edhttp::http_same_site_t::HTTP_SAME_SITE_UNKNOWN,
+        .f_domain                = std::string(),
         .f_path                  = "/",
         .f_expires               = time_t(-1),
         .f_partitioned           = false,
         .f_secure                = false,
         .f_http_only             = false,
         .f_error_messages        = std::string(),
-        .f_to_http_header_server = "set-cookie: |=value; Domain=example-test.com; Path=/",
-        .f_to_http_header_client = "cookie: |=value",
+        .f_to_http_header_server = "set-cookie: |=through; Path=/",
+        .f_to_http_header_client = std::string(),
     },
     {
         .f_test_name             = "Tilde",
@@ -949,6 +1030,101 @@ test_data const       g_test_data[]
         .f_to_http_header_client = std::string(),
     },
     {
+        .f_test_name             = "Empty \"Expires\" works",
+        .f_input                 = "set=value;path=/;domain=valid.example.com;EXPIRES=",
+
+        .f_validate              = edhttp::cookie_validity_t::COOKIE_VALIDITY_VALID,
+        .f_name                  = "set",
+        .f_value                 = "value",
+        .f_type                  = edhttp::http_cookie_type_t::HTTP_COOKIE_TYPE_SESSION,
+        .f_same_site             = edhttp::http_same_site_t::HTTP_SAME_SITE_UNKNOWN,
+        .f_domain                = "valid.example.com",
+        .f_path                  = "/",
+        .f_expires               = 0,
+        .f_partitioned           = false,
+        .f_secure                = false,
+        .f_http_only             = false,
+        .f_error_messages        = std::string(),
+        .f_to_http_header_server = "set-cookie: set=value; Domain=valid.example.com; Path=/",
+        .f_to_http_header_client = "cookie: set=value",
+    },
+    {
+        .f_test_name             = "\"Expires\" year of 1600 or less is ignored",
+        .f_input                 = "set=value;path=/;domain=valid.example.com;Expires=31 Dec 1600 23:59:59 GMT",
+
+        .f_validate              = edhttp::cookie_validity_t::COOKIE_VALIDITY_VALID,
+        .f_name                  = "set",
+        .f_value                 = "value",
+        .f_type                  = edhttp::http_cookie_type_t::HTTP_COOKIE_TYPE_SESSION,
+        .f_same_site             = edhttp::http_same_site_t::HTTP_SAME_SITE_UNKNOWN,
+        .f_domain                = "valid.example.com",
+        .f_path                  = "/",
+        .f_expires               = 0,
+        .f_partitioned           = false,
+        .f_secure                = false,
+        .f_http_only             = false,
+        .f_error_messages        = std::string(),
+        .f_to_http_header_server = "set-cookie: set=value; Domain=valid.example.com; Path=/",
+        .f_to_http_header_client = "cookie: set=value",
+    },
+    {
+        .f_test_name             = "\"Expires\" accepts 2 digit years in the future",
+        .f_input                 = "set=2069;path=/;domain=future.example.com;Expires=31 Dec 69 23:59:59 GMT", // 2069
+
+        .f_validate              = edhttp::cookie_validity_t::COOKIE_VALIDITY_VALID,
+        .f_name                  = "set",
+        .f_value                 = "2069",
+        .f_type                  = edhttp::http_cookie_type_t::HTTP_COOKIE_TYPE_PERMANENT,
+        .f_same_site             = edhttp::http_same_site_t::HTTP_SAME_SITE_UNKNOWN,
+        .f_domain                = "future.example.com",
+        .f_path                  = "/",
+        .f_expires               = 0,
+        .f_partitioned           = false,
+        .f_secure                = false,
+        .f_http_only             = false,
+        .f_error_messages        = std::string(),
+        .f_to_http_header_server = "/set-cookie: set=2069; Expires=[^;]+; Max-Age=(34560000|34559999); Domain=future.example.com; Path=//",
+        .f_to_http_header_client = "cookie: set=2069",
+    },
+    {
+        .f_test_name             = "\"Expires\" accepts 2 digit years to delete the cookie",
+        .f_input                 = "set=ignore-in-output;path=/;domain=delete.example.com;Expires=7 jul 99 20:31:12 GMT",
+
+        .f_validate              = edhttp::cookie_validity_t::COOKIE_VALIDITY_VALID,
+        .f_name                  = "set",
+        .f_value                 = "ignore-in-output",
+        .f_type                  = edhttp::http_cookie_type_t::HTTP_COOKIE_TYPE_DELETE,
+        .f_same_site             = edhttp::http_same_site_t::HTTP_SAME_SITE_UNKNOWN,
+        .f_domain                = "delete.example.com",
+        .f_path                  = "/",
+        .f_expires               = 0,
+        .f_partitioned           = false,
+        .f_secure                = false,
+        .f_http_only             = false,
+        .f_error_messages        = std::string(),
+        .f_to_http_header_server = "set-cookie: set=; Expires=Thu, 01 Jan 1970 00:00:01 GMT; Max-Age=0; Domain=delete.example.com; Path=/",
+        .f_to_http_header_client = std::string(),
+    },
+    {
+        .f_test_name             = "Invalid date in \"Expires\"",
+        .f_input                 = "set=present;path=/;domain=delete.example.com;Expires=7 bad 2099 20:31:12 GMT",
+
+        .f_validate              = edhttp::cookie_validity_t::COOKIE_VALIDITY_VALID,
+        .f_name                  = "set",
+        .f_value                 = "present",
+        .f_type                  = edhttp::http_cookie_type_t::HTTP_COOKIE_TYPE_SESSION,
+        .f_same_site             = edhttp::http_same_site_t::HTTP_SAME_SITE_UNKNOWN,
+        .f_domain                = "delete.example.com",
+        .f_path                  = "/",
+        .f_expires               = 0,
+        .f_partitioned           = false,
+        .f_secure                = false,
+        .f_http_only             = false,
+        .f_error_messages        = std::string(),
+        .f_to_http_header_server = "set-cookie: set=present; Domain=delete.example.com; Path=/",
+        .f_to_http_header_client = "cookie: set=present",
+    },
+    {
         .f_test_name             = "Strict same site: LAX",
         .f_input                 = "same=site;sameSite=lax;path=/;domain=example.com;",
 
@@ -988,7 +1164,7 @@ test_data const       g_test_data[]
     },
     {
         .f_test_name             = "Strict same site: NONE + SECURE",
-        .f_input                 = "same=site;SAMESITE=None;path=/;domain=example.com;secURE;",
+        .f_input                 = "same=site;samesite=None;path=/;domain=example.com;secURE;",
 
         .f_validate              = edhttp::cookie_validity_t::COOKIE_VALIDITY_VALID,
         .f_name                  = "same",
@@ -1007,7 +1183,7 @@ test_data const       g_test_data[]
     },
     {
         .f_test_name             = "Strict same site: NONE; Secure missing is an error",
-        .f_input                 = "same=site;SAMESITE=None;path=/;domain=example.com;",
+        .f_input                 = "same=site;SaMeSiTe=None;path=/;domain=example.com;",
 
         .f_validate              = edhttp::cookie_validity_t::COOKIE_VALIDITY_INVALID,
         .f_name                  = "same",
@@ -1026,7 +1202,7 @@ test_data const       g_test_data[]
     },
     {
         .f_test_name             = "Strict same site: NONE; Secure missing is an error",
-        .f_input                 = "same=site;SameSite=NONE;PATH=/;doMAin=examPle.com;SEcuRE",
+        .f_input                 = "same=site;sAMEsITE=NONE;PATH=/;doMAin=examPle.com;SEcuRE",
 
         .f_validate              = edhttp::cookie_validity_t::COOKIE_VALIDITY_VALID,
         .f_name                  = "same",
@@ -1041,6 +1217,44 @@ test_data const       g_test_data[]
         .f_http_only             = false,
         .f_error_messages        = std::string(),
         .f_to_http_header_server = "set-cookie: same=site; Domain=example.com; Path=/; SameSite=None; Secure",
+        .f_to_http_header_client = "cookie: same=site",
+    },
+    {
+        .f_test_name             = "Strict same site: NONE; Secure missing is an error",
+        .f_input                 = "same=site;SameSite=laX;SameSite=none;PATH=/;doMAin=examPle.com;SEcuRE",
+
+        .f_validate              = edhttp::cookie_validity_t::COOKIE_VALIDITY_VALID,
+        .f_name                  = "same",
+        .f_value                 = "site",
+        .f_type                  = edhttp::http_cookie_type_t::HTTP_COOKIE_TYPE_SESSION,
+        .f_same_site             = edhttp::http_same_site_t::HTTP_SAME_SITE_NONE,
+        .f_domain                = "example.com",
+        .f_path                  = "/",
+        .f_expires               = 0,
+        .f_partitioned           = false,
+        .f_secure                = true,
+        .f_http_only             = false,
+        .f_error_messages        = std::string(),
+        .f_to_http_header_server = "set-cookie: same=site; Domain=example.com; Path=/; SameSite=None; Secure",
+        .f_to_http_header_client = "cookie: same=site",
+    },
+    {
+        .f_test_name             = "Strict same site: NONE; Secure missing is an error",
+        .f_input                 = "same=site;SameSite=LaX;SameSite=;PATH=/;doMAin=examPle.com;SEcuRE",
+
+        .f_validate              = edhttp::cookie_validity_t::COOKIE_VALIDITY_VALID,
+        .f_name                  = "same",
+        .f_value                 = "site",
+        .f_type                  = edhttp::http_cookie_type_t::HTTP_COOKIE_TYPE_SESSION,
+        .f_same_site             = edhttp::http_same_site_t::HTTP_SAME_SITE_DEFAULT,
+        .f_domain                = "example.com",
+        .f_path                  = "/",
+        .f_expires               = 0,
+        .f_partitioned           = false,
+        .f_secure                = true,
+        .f_http_only             = false,
+        .f_error_messages        = std::string(),
+        .f_to_http_header_server = "set-cookie: same=site; Domain=example.com; Path=/; Secure",
         .f_to_http_header_client = "cookie: same=site",
     },
     {
@@ -1195,6 +1409,44 @@ test_data const       g_test_data[]
         .f_to_http_header_server = "set-cookie: __HOST-site=funky-casing; Path=/; Secure; HttpOnly",
         .f_to_http_header_client = std::string(),
     },
+    {
+        .f_test_name             = "Partitioned needs secure",
+        .f_input                 = "s=1;partitioned;Path=/;Domain=.www.example.com",
+
+        .f_validate              = edhttp::cookie_validity_t::COOKIE_VALIDITY_INVALID,
+        .f_name                  = "s",
+        .f_value                 = "1",
+        .f_type                  = edhttp::http_cookie_type_t::HTTP_COOKIE_TYPE_SESSION,
+        .f_same_site             = edhttp::http_same_site_t::HTTP_SAME_SITE_UNKNOWN,
+        .f_domain                = "www.example.com",
+        .f_path                  = "/",
+        .f_expires               = 0,
+        .f_partitioned           = true,
+        .f_secure                = false,
+        .f_http_only             = false,
+        .f_error_messages        = "'Partitioned' cookies must also have the 'Secure' flag set.\n",
+        .f_to_http_header_server = std::string(),
+        .f_to_http_header_client = std::string(),
+    },
+    {
+        .f_test_name             = "__Host-... cannot have a Domain, even an empty one",
+        .f_input                 = "__Host-domained=done;Path=/;Domain=",
+
+        .f_validate              = edhttp::cookie_validity_t::COOKIE_VALIDITY_INVALID,
+        .f_name                  = "__Host-domained",
+        .f_value                 = "done",
+        .f_type                  = edhttp::http_cookie_type_t::HTTP_COOKIE_TYPE_SESSION,
+        .f_same_site             = edhttp::http_same_site_t::HTTP_SAME_SITE_UNKNOWN,
+        .f_domain                = std::string(),
+        .f_path                  = "/",
+        .f_expires               = 0,
+        .f_partitioned           = false,
+        .f_secure                = false,
+        .f_http_only             = false,
+        .f_error_messages        = "cookies with the '__Host-' prefix in their name require 'Secure', 'Path=/', and no 'Domain' attribute (\"HostOnly\").\n",
+        .f_to_http_header_server = std::string(),
+        .f_to_http_header_client = std::string(),
+    },
 };
 
 
@@ -1219,6 +1471,8 @@ CATCH_TEST_CASE("http_cookie", "[cookie]")
                 || !cookie->get_value().empty())
                 {
                     CATCH_REQUIRE(r);
+
+                    CATCH_REQUIRE_FALSE(cookie->from_set_cookie_header(t.f_input));
                 }
             }
             else
@@ -1270,6 +1524,16 @@ std::cerr << "--- regex match [" << cookie->to_set_cookie_header() << "] with ["
             edhttp::http_cookie::vector_t v;
             v.push_back(cookie);
             CATCH_REQUIRE(t.f_to_http_header_client == edhttp::to_cookie_header(v));
+
+            if(!t.f_name.empty()
+            && !t.f_domain.empty()
+            && !t.f_path.empty())
+            {
+                CATCH_REQUIRE(cookie->key_exact_match(t.f_name, t.f_domain, t.f_path));
+                CATCH_REQUIRE_FALSE(cookie->key_exact_match(t.f_name + "a", t.f_domain, t.f_path));
+                CATCH_REQUIRE_FALSE(cookie->key_exact_match(t.f_name, t.f_domain + "a", t.f_path));
+                CATCH_REQUIRE_FALSE(cookie->key_exact_match(t.f_name, t.f_domain, t.f_path + "a"));
+            }
         }
     }
     CATCH_END_SECTION()
@@ -1484,6 +1748,307 @@ std::cerr << "--- regex match [" << cookie->to_set_cookie_header() << "] with ["
         }
     }
     CATCH_END_SECTION()
+
+    CATCH_START_SECTION("http_cookie: test a set of cookies to verify the header")
+    {
+        edhttp::http_cookie::pointer_t c1(std::make_shared<edhttp::http_cookie>());
+        CATCH_REQUIRE(c1->from_set_cookie_header("session=md5-password; domain=example.com; path=/"));
+
+        edhttp::http_cookie::pointer_t c2(std::make_shared<edhttp::http_cookie>());
+        CATCH_REQUIRE(c2->from_set_cookie_header("opt-out=true; domain=www.example.com; path=/author"));
+
+        edhttp::http_cookie::pointer_t c3(std::make_shared<edhttp::http_cookie>());
+        CATCH_REQUIRE(c3->from_set_cookie_header("__Host-hidden=secret; path=/; secure; httponly"));
+
+        edhttp::http_cookie::vector_t v;
+        v.push_back(c1);
+        v.push_back(c2);
+        v.push_back(c3);
+
+        // the c3 is still incomplete because the default domain is not yet
+        // specified
+        //
+        CATCH_REQUIRE("cookie: session=md5-password; opt-out=true" == edhttp::to_cookie_header(v));
+
+        // special case where the host_only flag is false and there is not
+        // domain defined; this generally doesn't happen when using the
+        // class as expected
+        //
+        c3->set_host_only(false);
+        CATCH_REQUIRE(edhttp::cookie_validity_t::COOKIE_VALIDITY_INVALID == c3->validate(false));
+        CATCH_REQUIRE(edhttp::cookie_validity_t::COOKIE_VALIDITY_INVALID == c3->validate(true));
+
+        c3->set_domain("host.example.com");
+        c3->set_host_only(); // keep the hostonly set to true (i.e. it's a __Host-... cookie--the cache does that too)
+        CATCH_REQUIRE("host.example.com" == c3->get_domain());
+        CATCH_REQUIRE("cookie: session=md5-password; opt-out=true; __Host-hidden=secret" == edhttp::to_cookie_header(v));
+    }
+    CATCH_END_SECTION()
+}
+
+
+CATCH_TEST_CASE("http_cookie_key", "[cookie][cache]")
+{
+    CATCH_START_SECTION("http_cookie_key: verify exact key; modern domain name")
+    {
+        edhttp::http_cookie::pointer_t cookie(std::make_shared<edhttp::http_cookie>());
+        CATCH_REQUIRE(cookie->from_set_cookie_header("name=value; domain=www.example.com; path=/admin/secrets"));
+
+        CATCH_REQUIRE(cookie->key_exact_match("name", "www.example.com", "/admin/secrets"));
+        CATCH_REQUIRE_FALSE(cookie->key_exact_match("name1", "www.example.com", "/admin/secrets"));
+        CATCH_REQUIRE_FALSE(cookie->key_exact_match("name", "www.example1.com", "/admin/secrets"));
+        CATCH_REQUIRE_FALSE(cookie->key_exact_match("name", "www.example.com", "/admin1/secrets"));
+    }
+    CATCH_END_SECTION()
+
+    CATCH_START_SECTION("http_cookie_key: verify exact key; legacy domain name start with '.'")
+    {
+        edhttp::http_cookie::pointer_t cookie(std::make_shared<edhttp::http_cookie>());
+        CATCH_REQUIRE(cookie->from_set_cookie_header("name=value; domain=.Legacy.Example.COM; path=/admin/secrets"));
+
+        CATCH_REQUIRE(cookie->key_exact_match("name", "legacy.example.com", "/admin/secrets"));
+        CATCH_REQUIRE_FALSE(cookie->key_exact_match("name1", "legacy.example.com", "/admin/secrets"));
+        CATCH_REQUIRE_FALSE(cookie->key_exact_match("name", "legacy.example1.com", "/admin/secrets"));
+        CATCH_REQUIRE_FALSE(cookie->key_exact_match("name", "legacy.example.com", "/admin1/secrets"));
+    }
+    CATCH_END_SECTION()
+
+    CATCH_START_SECTION("http_cookie_key: verify domains with key_match()")
+    {
+        struct domain_t
+        {
+            char const *    f_test_name = nullptr;
+
+            std::string     f_cookie_domain = std::string();
+            bool            f_host_only = false;
+
+            std::string     f_request_domain = std::string();
+
+            bool            f_result = false;
+        };
+
+        domain_t tests[] =
+        {
+            {
+                "exact host-only match",
+                "example.com",
+                true,
+                "example.com",
+                true,
+            },
+            {
+                "host-only does not match sub-domains",
+                "example.com",
+                true,
+                "www.example.com",
+                false,
+            },
+            {
+                "domain match itself",
+                "example.com",
+                false,
+                "example.com",
+                true,
+            },
+            {
+                "cookie domain match request sub-domain",
+                "example.com",
+                false,
+                "www.example.com",
+                true,
+            },
+            {
+                "domains are different",
+                "example.com",
+                false,
+                "wwwexample.com",
+                false,
+            },
+            {
+                "sub-domain missing in cookie",
+                "www.example.com",
+                false,
+                "example.com",
+                false,
+            },
+            {
+                "slightly different domains of the same length",
+                "example.com",
+                false,
+                "exemple.com", // in French
+                false,
+            },
+            {
+                "completely different domains",
+                "example.com",
+                false,
+                "m2osw.com",
+                false,
+            },
+            {
+                "exact same IPs",
+                "127.0.0.1",
+                true,
+                "127.0.0.1",
+                true,
+            },
+            {
+                "different IPs; although the ends match",
+                "192.168.0.1",
+                true,
+                "127.0.0.1",
+                false,
+            },
+        };
+
+//"example.com"	false	"https://example.com"	true	Valid subdomain with . boundary
+//"example.com"	false	"https://example.com"	true	Valid nested subdomain with . boundary
+
+        for(auto const & t : tests)
+        {
+            std::cerr << "--- verify domain: " << t.f_test_name << "\n";
+
+            edhttp::http_cookie::pointer_t cookie(std::make_shared<edhttp::http_cookie>());
+            if(!cookie->from_set_cookie_header(
+                      "name=value; domain="
+                    + t.f_cookie_domain
+                    + "; path=/users"))
+            {
+                // there are IP addresses which fail the Set-Cookie, which
+                // is expected (i.e. the final result is not VALID)
+                //
+                addr::addr const a(addr::string_to_addr(t.f_cookie_domain));
+                cookie->set_ip(a);
+            }
+
+            // this is always set to false since we have a domain in the Set-Cookie
+            // but for this test we may want to have true or false
+            //
+            cookie->set_host_only(t.f_host_only);
+
+            bool result(cookie->key_match("name", t.f_request_domain, "/users"));
+            CATCH_REQUIRE(t.f_result == result);
+
+            // empty name as input, ignore the name
+            //
+            result = cookie->key_match("", t.f_request_domain, "/users");
+            CATCH_REQUIRE(t.f_result == result);
+            result = cookie->key_match(std::string(), t.f_request_domain, "/users");
+            CATCH_REQUIRE(t.f_result == result);
+
+            // with the wrong name, always false
+            //
+            result = cookie->key_match("other", t.f_request_domain, "/users");
+            CATCH_REQUIRE_FALSE(result);
+        }
+    }
+    CATCH_END_SECTION()
+
+    CATCH_START_SECTION("http_cookie_key: verify paths with key_match()")
+    {
+        struct path_t
+        {
+            char const *    f_test_name = nullptr;
+            std::string     f_cookie_path = std::string();
+            std::string     f_request_path = std::string();
+            bool            f_result = false;
+        };
+
+        path_t tests[] =
+        {
+            {
+                "exact match (/ == /)",
+                "/",
+                "/",
+                true,
+            },
+            {
+                "prefix match (/ vs /index.html)",
+                "/",
+                "/index.html",
+                true,
+            },
+            {
+                "prefix match (/ vs /admin/users)",
+                "/",
+                "/admin/users",
+                true,
+            },
+            {
+                "exact match (/admin == /admin)",
+                "/admin",
+                "/admin",
+                true,
+            },
+            {
+                "same length, not a match (/users == /admin)",
+                "/users",
+                "/admin",
+                false,
+            },
+            {
+                "prefix match (/admin vs /admin/)",
+                "/admin",
+                "/admin/",
+                true,
+            },
+            {
+                "prefix match (/admin vs /admin/users)",
+                "/admin",
+                "/admin/users",
+                true,
+            },
+            {
+                "no match (/admin vs /adminpanel)",
+                "/admin",
+                "/adminpanel",
+                false,
+            },
+            {
+                "request path too short",
+                "/admin",
+                "/",
+                false,
+            },
+            {
+                "exact match (/admin/ == /admin/)",
+                "/admin/",
+                "/admin/",
+                true,
+            },
+            {
+                "expected prefix (/admin vs /admin/users)",
+                "/admin",
+                "/admin/users",
+                true,
+            },
+            {
+                "prefix with missing slash (/admin/ vs /admin)",
+                "/admin/",
+                "/admin",
+                false,
+            },
+            {
+                "prefix mismatches (/admin/ vs /adminpanel)",
+                "/admin/",
+                "/adminpanel",
+                false,
+            },
+        };
+
+        for(auto const & t : tests)
+        {
+            std::cerr << "--- verify path: " << t.f_test_name << "\n";
+
+            edhttp::http_cookie::pointer_t cookie(std::make_shared<edhttp::http_cookie>());
+            CATCH_REQUIRE(cookie->from_set_cookie_header(
+                      "name=value; domain=www.example.com; path=" + t.f_cookie_path));
+
+            bool const result(cookie->key_match("name", "www.example.com", t.f_request_path));
+            CATCH_REQUIRE(t.f_result == result);
+        }
+    }
+    CATCH_END_SECTION()
 }
 
 
@@ -1505,7 +2070,7 @@ CATCH_TEST_CASE("http_cookie_error", "[cookie][error]")
                   edhttp::http_cookie("cookie-name", "bad value")
                 , edhttp::cookie_parse_exception
                 , Catch::Matchers::ExceptionMessage(
-                          "edhttp_exception: cookie value cannot include special characters, double quotes, ';', or spaces (1)."));
+                          "edhttp_exception: cookie values are limited to visible ASCII characters except '\",;\\'."));
     }
     CATCH_END_SECTION()
 
@@ -1743,12 +2308,17 @@ CATCH_TEST_CASE("http_cookie_error", "[cookie][error]")
 
     CATCH_START_SECTION("http_cookie_error: set UTF-8 path with a control")
     {
-        edhttp::http_cookie cookie("path-semi-colon", "invalid_cookie");
-        CATCH_REQUIRE_THROWS_MATCHES(
-                  cookie.encode_and_set_path("/test/caf\xc3\xa9\x07")
-                , edhttp::invalid_path
-                , Catch::Matchers::ExceptionMessage(
-                          "edhttp_exception: a cookie path cannot contain C0 control characters."));
+        for(int c(0); c < 0x20; ++c)
+        {
+            edhttp::http_cookie cookie("path-semi-colon", "invalid_cookie");
+            std::string path("/test/caf\xc3\xa9");
+            path += c;
+            CATCH_REQUIRE_THROWS_MATCHES(
+                      cookie.encode_and_set_path(path)
+                    , edhttp::invalid_path
+                    , Catch::Matchers::ExceptionMessage(
+                              "edhttp_exception: a cookie path cannot contain C0 control characters."));
+        }
     }
     CATCH_END_SECTION()
 
@@ -1760,6 +2330,22 @@ CATCH_TEST_CASE("http_cookie_error", "[cookie][error]")
                 , edhttp::invalid_path
                 , Catch::Matchers::ExceptionMessage(
                           "edhttp_exception: this cookie path includes invalid UTF-8 character sequences."));
+    }
+    CATCH_END_SECTION()
+
+    CATCH_START_SECTION("http_cookie_error: set UTF-8 path with C1 controls")
+    {
+        for(int c(0x80); c < 0x90; ++c)
+        {
+            edhttp::http_cookie cookie("path-semi-colon", "invalid_cookie");
+            std::string path("/test/caf");
+            path += c;
+            CATCH_REQUIRE_THROWS_MATCHES(
+                      cookie.encode_and_set_path(path)
+                    , edhttp::invalid_path
+                    , Catch::Matchers::ExceptionMessage(
+                              "edhttp_exception: this cookie path includes invalid UTF-8 character sequences."));
+        }
     }
     CATCH_END_SECTION()
 
@@ -1814,6 +2400,18 @@ CATCH_TEST_CASE("http_cookie_error", "[cookie][error]")
                 , edhttp::cookie_parse_exception
                 , Catch::Matchers::ExceptionMessage(
                           "edhttp_exception: cookie expiration time invalid."));
+    }
+    CATCH_END_SECTION()
+
+    CATCH_START_SECTION("http_cookie_error: verify invalid UTF-8 path")
+    {
+        edhttp::http_cookie::pointer_t cookie(std::make_shared<edhttp::http_cookie>());
+        cookie->set_path("/test/caf%80%80");
+        CATCH_REQUIRE_THROWS_MATCHES(
+                  cookie->get_path_and_decode()
+                , edhttp::invalid_path
+                , Catch::Matchers::ExceptionMessage(
+                          "edhttp_exception: cookie path includes invalid UTF-8 character sequences or control characters."));
     }
     CATCH_END_SECTION()
 }

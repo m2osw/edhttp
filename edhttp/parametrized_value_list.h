@@ -64,7 +64,7 @@ constexpr parametrized_value_mode_t const   PARAMETRIZED_VALUE_MODE_STRICT_ALT_S
                                                 | PARAMETRIZED_VALUE_MODE_QUOTED_STRING_ESCAPE_CHARACTER;
 
 // cache controls do not really have a value and parameters; it's like all
-// parameters
+// bare items
 //
 constexpr parametrized_value_mode_t const   PARAMETRIZED_VALUE_MODE_CACHE_CONTROL =
                                                   PARAMETRIZED_VALUE_MODE_BARE_ITEM_NAME_OPTIONAL_VALUE

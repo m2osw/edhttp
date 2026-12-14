@@ -30,6 +30,7 @@ if(SnapCatch2_FOUND)
 
         catch_archiver.cpp
         catch_compressor.cpp
+        catch_http_cache_control.cpp
         catch_http_client.cpp
         catch_http_cookie.cpp
         catch_parametrized_value_list.cpp

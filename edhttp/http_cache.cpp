@@ -61,8 +61,8 @@
 //
 #include    <edhttp/http_cache.h>
 
-#include    <edhttp/cache_control.h>
 #include    <edhttp/exception.h>
+#include    <edhttp/http_cache_control.h>
 #include    <edhttp/http_request.h>
 #include    <edhttp/names.h>
 #include    <edhttp/parametrized_value_list.h>
@@ -315,7 +315,7 @@ page_cache_t::pointer_t get_page_cache()
         // TODO: look at given edhttp user the ability to set these parameters
         //
         magpie::options opts;
-        opts.set_default_ttl(cache_control_settings::AGE_MAXIMUM);
+        opts.set_default_ttl(http_cache_control::AGE_MAXIMUM);
         opts.set_cleanup_interval(3'600);
         opts.set_count_limit(100'000);
         g_page_cache = std::make_shared<page_cache_t>(opts);
@@ -341,7 +341,7 @@ void set(http_response::pointer_t response)
         std::string const cache_control_header(response->get_header(g_name_edhttp_field_cache_control));
         if(!cache_control_header.empty())
         {
-            cache_control_settings cache_control(cache_control_header, false);
+            http_cache_control cache_control(cache_control_header, false);
             if(cache_control.get_no_store())
             {
                 invalidate(request);
@@ -670,7 +670,7 @@ bool add(http_cookie::pointer_t cookie, http_request::pointer_t request, bool ov
         if(request == nullptr)
         {
             SNAP_LOG_ERROR
-                << "the new cookie domain is missing and the response has no request pointer."
+                << "the new cookie domain is missing and no request pointer was specified."
                 << SNAP_LOG_SEND;
             return false;
         }

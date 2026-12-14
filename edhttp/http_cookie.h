@@ -17,6 +17,11 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 #pragma once
 
+// libaddr
+//
+#include    <libaddr/addr.h>
+
+
 // C++
 //
 #include    <cstdint>
@@ -74,6 +79,7 @@ public:
     void                set_same_site(http_same_site_t same_site);
     void                set_domain(std::string domain);
     void                set_utf8_domain(std::string const & utf8_domain);
+    void                set_ip(addr::addr const & ip);
     void                set_path(std::string const & path);
     void                encode_and_set_path(std::string raw_path);
     void                set_delete();
@@ -106,12 +112,12 @@ public:
     time_t              get_last_accessed_on() const;
     std::string const & get_error_messages() const;
 
-    bool                key_exact_match(std::string const & name, std::string const & domain, std::string const & path);
-    bool                key_match(std::string const & name, std::string const & domain, std::string const & path);
+    bool                key_exact_match(std::string const & name, std::string const & domain, std::string const & path) const;
+    bool                key_match(std::string const & name, std::string const & domain, std::string const & path) const;
     bool                from_set_cookie_header(std::string const & header);
     std::string         to_set_cookie_header() const;
 
-    static bool         is_valid_value(std::string const & value, bool strict);
+    static bool         is_valid_value(std::string const & value);
 
 private:
     std::string         f_name = std::string();         // name of the cookie

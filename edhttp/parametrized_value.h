@@ -20,7 +20,7 @@
 // C++
 //
 #include    <cstdint>
-#include    <map>
+#include    <list>
 #include    <optional>
 #include    <string>
 #include    <vector>
@@ -37,8 +37,15 @@ class parametrized_value
 public:
     typedef float                           level_t;
     typedef std::vector<parametrized_value> vector_t; // do NOT use a map, we want to keep the items in order!
-    typedef std::map<std::string, std::optional<std::string>>
-                                            parameters_t;
+
+    struct parameter_t
+    {
+        typedef std::list<parameter_t>          list_t; // and the parameters of each item also needs to be kept in order
+
+        std::string                 f_name = std::string();
+        std::optional<std::string>  f_value = std::string();
+    };
+    typedef std::vector<parameter_t>        parameters_t;
 
     // an authoritative document at the IANA clearly says that
     // the default level (quality value) is 1.0f.
@@ -63,7 +70,9 @@ public:
     std::string                 get_parameter(std::string const & name) const;
     bool                        get_parameter_as_integer(std::string const & name, std::int64_t & result) const;
     bool                        get_parameter_as_floating_point(std::string const & name, double & result) const;
+    void                        set_parameter(std::string const & name, std::string const & value);
     void                        add_parameter(std::string const & name, std::string const & value);
+    void                        set_parameter_without_value(std::string const & name);
     void                        add_parameter_without_value(std::string const & name);
     std::string                 to_string() const;
 
@@ -72,6 +81,9 @@ public:
     static std::string          qvalue(std::string const & value);
 
 private:
+    parameter_t *               find_parameter(std::string const & name) const;
+    void                        handle_special_parameters(parameter_t * p);
+
     std::string                 f_name = std::string();
     bool                        f_has_value = false;
     std::string                 f_value = std::string();

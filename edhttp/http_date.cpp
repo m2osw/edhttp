@@ -737,7 +737,6 @@ time_t string_to_date(std::string const & date)
     // now we have a time_info which is fully adjusted except for DST...
     // let's make time
     //
-
     parser.f_time_info.tm_year -= 1900;
     errno = 0;
     return timegm(&parser.f_time_info);

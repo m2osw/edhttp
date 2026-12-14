@@ -204,9 +204,9 @@ void http_cookie::reset()
  */
 void http_cookie::set_value(std::string const & value)
 {
-    if(!is_valid_value(value, true))
+    if(!is_valid_value(value))
     {
-        throw cookie_parse_exception("cookie value cannot include special characters, double quotes, ';', or spaces (1).");
+        throw cookie_parse_exception("cookie values are limited to visible ASCII characters except '\",;\\'.");
     }
 
     f_value = value;
@@ -358,6 +358,27 @@ void http_cookie::set_utf8_domain(std::string const & utf8_domain)
         throw cookie_parse_exception("domain name includes invalid characters or too long a segment.");
     }
     set_domain(raw_ascii);
+}
+
+
+/** \brief Set an IP address as the domain.
+ *
+ * In a cookie, the `Domain=...` parameter must be a valid DNS domain name
+ * and not an IP address. However, if the `Domain=...` is not specified and
+ * the request was to a website using an IP address, then the cookie system
+ * can still make use of that IP by calling this function. It saves the
+ * IP in the f_domain field, so the get_domain() returns it (as a string).
+ *
+ * As a side effect, this function also forces the `HostOnly` to flag to
+ * true. This means the cookie domain must match further requests one to
+ * one (sub-domains are not possible on IP addresses anyway).
+ *
+ * \param[in] ip  The IP address to save as the domain of the cookie.
+ */
+void http_cookie::set_ip(addr::addr const & ip)
+{
+    set_host_only();
+    f_domain = ip.to_ipv4or6_string(addr::STRING_IP_BRACKET_ADDRESS);
 }
 
 
@@ -545,8 +566,34 @@ void http_cookie::set_expires(std::string const & date_time)
 }
 
 
+/** \brief Set the expiration date of the cookie.
+ *
+ * This function defines the expiration date of the cookie as \p date_time.
+ *
+ * If the date is before Jan 1st, 1601, then it is just ignored. The
+ * function returns immediately.
+ *
+ * If the date is before now, then the cookie is marked as a deleted
+ * cookie (expiration is set to 0 like the set_delete() function does).
+ *
+ * If the date is more than 400 days in the future then it gets clamped
+ * to that limit.
+ *
+ * To set a cookie as a SESSION cookie, you cannot use this function.
+ * Passing -1 will make the cookie a DELETE cookie instead. Make sure
+ * to call the set_session() instead.
+ *
+ * \param[in] date_time  The new expiration date.
+ */
 void http_cookie::set_expires(time_t date_time)
 {
+    // any date before Jan 1, 1601 at midnight is ignored
+    //
+    if(date_time < -11644473600)
+    {
+        return;
+    }
+
     time_t const now(time(nullptr));
     if(date_time < now)
     {
@@ -949,7 +996,7 @@ std::string http_cookie::get_utf8_domain() const
     std::unique_ptr<char, decltype(&idn2_free)> ascii_guard(raw_utf8, &idn2_free);
     if(r != IDN2_OK || raw_utf8 == nullptr)
     {
-        throw cookie_parse_exception("domain name could not be converted to UTF-8.");
+        throw cookie_parse_exception("domain name could not be converted to UTF-8."); // LCOV_EXCL_LINE
     }
 
     return raw_utf8;
@@ -1083,7 +1130,7 @@ time_t http_cookie::get_last_accessed_on() const
 }
 
 
-bool http_cookie::is_valid_value(std::string const & value, bool strict)
+bool http_cookie::is_valid_value(std::string const & value)
 {
     // value restrictions are based on RFC6265 and RFC6265bis
     //
@@ -1093,32 +1140,18 @@ bool http_cookie::is_valid_value(std::string const & value, bool strict)
                    && value.front() == '"'
                    && value.back() == '"');
 
-    int const max(value.length() - (quoted ? 1 : 0));
-    for(int idx(quoted ? 1 : 0); idx < max; ++idx)
+    std::size_t const max(value.length() - (quoted ? 1 : 0));
+    for(std::size_t idx(quoted ? 1 : 0); idx < max; ++idx)
     {
         unsigned char c(value[idx]);
-        if(strict)
+        if(c < '!'
+        || c > '~'
+        || c == '"'
+        || c == ','
+        || c == ';'
+        || c == '\\')
         {
-            if(c < '!'
-            || c > '~'
-            || c == '"'
-            || c == ','
-            || c == ';'
-            || c == '\\')
-            {
-                return false;
-            }
-        }
-        else
-        {
-            // non-strict allows for anything except controls and ';'
-            //
-            if(c == ';'
-            || c == 0x7F
-            || (c < ' ' && c != '\t'))
-            {
-                return false;
-            }
+            return false;
         }
     }
 
@@ -1156,7 +1189,7 @@ bool http_cookie::is_valid_value(std::string const & value, bool strict)
  *
  * \return true if the cookie is a match.
  */
-bool http_cookie::key_exact_match(std::string const & name, std::string const & domain, std::string const & path)
+bool http_cookie::key_exact_match(std::string const & name, std::string const & domain, std::string const & path) const
 {
     return f_name   == name
         && f_domain == domain
@@ -1185,7 +1218,7 @@ bool http_cookie::key_exact_match(std::string const & name, std::string const & 
  * any cookie.
  * \param[in] domain  The domain to match with. It may include sub-domains.
  */
-bool http_cookie::key_match(std::string const & name, std::string const & domain, std::string const & path)
+bool http_cookie::key_match(std::string const & name, std::string const & domain, std::string const & path) const
 {
     // check the name
     //
@@ -1210,8 +1243,9 @@ bool http_cookie::key_match(std::string const & name, std::string const & domain
     }
     else
     {
-        if(domain[domain.length() - f_domain.length()] != '.'
-        || !f_domain.ends_with(domain))
+        if(f_host_only
+        || domain[domain.length() - f_domain.length() - 1] != '.'
+        || !domain.ends_with(f_domain))
         {
             return false;
         }
@@ -1232,8 +1266,8 @@ bool http_cookie::key_match(std::string const & name, std::string const & domain
     }
     else
     {
-        if(path[path.length() - f_path.length()] != '/'
-        || !f_path.ends_with(path))
+        if((f_path.back() != '/' && path[f_path.length()] != '/')
+        || !path.starts_with(f_path))
         {
             return false;
         }
@@ -1339,7 +1373,16 @@ bool http_cookie::from_set_cookie_header(std::string const & header)
 
         // only support one cookie per header
         //
+        // but we cannot reach here because the PARAMETRIZED_VALUE_MODE_COOKIE
+        // allows commas in values so a=b,c=d is viewed as "a" = "b,c=d"
+        //
         f_error_messages = "only one cookie can be defined in a \"Set-Cookie\" header.\n";
+        return false;
+    }
+
+    if(!is_valid_value(parts[0].get_value()))
+    {
+        f_error_messages = "cookie values are limited to visible ASCII characters except '\",;\\'.\n";
         return false;
     }
 
@@ -1351,19 +1394,19 @@ bool http_cookie::from_set_cookie_header(std::string const & header)
     parametrized_value::parameters_t const & cookie_params(parts[0].get_parameters());
     for(auto const & p : cookie_params)
     {
-        switch(p.first[0])
+        switch(p.f_name[0])
         {
         case 'd':
         case 'D':
-            if(snapdev::compare_upper_exact_switch_string<"DOMAIN">(p.first))
+            if(snapdev::compare_upper_exact_switch_string<"DOMAIN">(p.f_name))
             {
                 found_domain = true;
-                if(p.second.has_value()
-                && !p.second.value().empty())
+                if(p.f_value.has_value()
+                && !p.f_value.value().empty())
                 {
                     try
                     {
-                        set_domain(p.second.value());
+                        set_domain(p.f_value.value());
                     }
                     catch(edhttp_exception const & e)
                     {
@@ -1375,15 +1418,15 @@ bool http_cookie::from_set_cookie_header(std::string const & header)
 
         case 'e':
         case 'E':
-            if(snapdev::compare_upper_exact_switch_string<"EXPIRES">(p.first))
+            if(snapdev::compare_upper_exact_switch_string<"EXPIRES">(p.f_name))
             {
-                if(p.second.has_value()
-                && !p.second.value().empty()
+                if(p.f_value.has_value()
+                && !p.f_value.value().empty()
                 && !found_max_age)
                 {
                     try
                     {
-                        set_expires(p.second.value());
+                        set_expires(p.f_value.value());
                     }
                     catch(edhttp_exception const & e)
                     {
@@ -1395,7 +1438,7 @@ bool http_cookie::from_set_cookie_header(std::string const & header)
 
         case 'h':
         case 'H':
-            if(snapdev::compare_upper_exact_switch_string<"HTTPONLY">(p.first))
+            if(snapdev::compare_upper_exact_switch_string<"HTTPONLY">(p.f_name))
             {
                 set_http_only();
             }
@@ -1403,7 +1446,7 @@ bool http_cookie::from_set_cookie_header(std::string const & header)
 
         case 'm':
         case 'M':
-            if(snapdev::compare_upper_exact_switch_string<"MAX-AGE">(p.first))
+            if(snapdev::compare_upper_exact_switch_string<"MAX-AGE">(p.f_name))
             {
                 // Note: the RFC says:
                 //
@@ -1415,20 +1458,21 @@ bool http_cookie::from_set_cookie_header(std::string const & header)
                 // handles as expected.
                 //
                 std::int64_t seconds(0);
-                if(p.second.has_value()
-                && advgetopt::validator_integer::convert_string(p.second.value(), seconds))
+                if(p.f_value.has_value()
+                && advgetopt::validator_integer::convert_string(p.f_value.value(), seconds))
                 {
                     set_expires_in(seconds);
+                    found_max_age = true;
                 }
             }
             break;
 
         case 'p':
         case 'P':
-            if(snapdev::compare_upper_exact_switch_string<"PATH">(p.first))
+            if(snapdev::compare_upper_exact_switch_string<"PATH">(p.f_name))
             {
-                if(!p.second.has_value()
-                || p.second.value().empty())
+                if(!p.f_value.has_value()
+                || p.f_value.value().empty())
                 {
                     set_path(std::string());
                 }
@@ -1436,7 +1480,7 @@ bool http_cookie::from_set_cookie_header(std::string const & header)
                 {
                     try
                     {
-                        set_path(p.second.value());
+                        set_path(p.f_value.value());
                     }
                     catch(edhttp_exception const & e)
                     {
@@ -1444,7 +1488,7 @@ bool http_cookie::from_set_cookie_header(std::string const & header)
                     }
                 }
             }
-            else if(snapdev::compare_upper_exact_switch_string<"PARTITIONED">(p.first))
+            else if(snapdev::compare_upper_exact_switch_string<"PARTITIONED">(p.f_name))
             {
                 set_partitioned();
             }
@@ -1452,13 +1496,13 @@ bool http_cookie::from_set_cookie_header(std::string const & header)
 
         case 's':
         case 'S':
-            if(snapdev::compare_upper_exact_switch_string<"SECURE">(p.first))
+            if(snapdev::compare_upper_exact_switch_string<"SECURE">(p.f_name))
             {
                 set_secure();
             }
-            else if(snapdev::compare_upper_exact_switch_string<"SAMESITE">(p.first))
+            else if(snapdev::compare_upper_exact_switch_string<"SAMESITE">(p.f_name))
             {
-                std::string const samesite(p.second.value_or(""));
+                std::string const samesite(p.f_value.value_or(""));
                 if(snapdev::compare_upper_exact_string<"STRICT">(samesite))
                 {
                     set_same_site(http_same_site_t::HTTP_SAME_SITE_STRICT);
@@ -1628,7 +1672,7 @@ std::string http_cookie::to_set_cookie_header() const
             result += g_name_edhttp_value_same_site_none;
             break;
 
-        default:
+        default: // LCOV_EXCL_LINE
             // this is not possible, but clears the warning
             //
             throw logic_error("an HTTP_SAME_SITE_... value is missing in the sub-switch."); // LCOV_EXCL_LINE
@@ -1690,7 +1734,7 @@ std::string to_cookie_header(http_cookie::vector_t const & cookies)
     for(auto const & c : cookies)
     {
         if(c->validate(true) != cookie_validity_t::COOKIE_VALIDITY_VALID
-        || c->get_expires() != -1 && c->get_expires() <= now)
+        || (c->get_expires() != -1 && c->get_expires() <= now))
         {
             continue;
         }

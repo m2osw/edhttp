@@ -21,9 +21,9 @@
 //
 #include    "edhttp/http_response.h"
 
-#include    "edhttp/cache_control.h"
 #include    "edhttp/exception.h"
 #include    "edhttp/http_cache.h"
+#include    "edhttp/http_cache_control.h"
 #include    "edhttp/http_date.h"
 #include    "edhttp/http_request.h"
 #include    "edhttp/names.h"
@@ -246,14 +246,14 @@ bool http_response::is_from_cache() const
 bool http_response::need_revalidation(http_request::pointer_t request, bool as_proxy) const
 {
     std::int64_t            max_age(-1);
-    cache_control_settings  cache_control;
+    http_cache_control      cache_control;
 
     std::string const cache_control_header(get_header(g_name_edhttp_field_cache_control));
     if(!cache_control_header.empty())
     {
         // if private, then proxies cannot cache those anyway
         //
-        cache_control.set_cache_info(cache_control_header, false);
+        cache_control.from_cache_control_header(cache_control_header, false);
         if(as_proxy && cache_control.get_private())
         {
             return true;
@@ -314,7 +314,7 @@ bool http_response::need_revalidation(http_request::pointer_t request, bool as_p
     {
         // still no date; use our own default
         //
-        max_age = cache_control_settings::AGE_MAXIMUM;
+        max_age = http_cache_control::AGE_MAXIMUM;
     }
 
     // the request may accept stale data with a min-fresh header

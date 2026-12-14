@@ -991,7 +991,7 @@ std::cerr << "--- message: [" << list.error_messages() << "]\n";
         CATCH_REQUIRE(SNAP_CATCH2_NAMESPACE::nearly_equal(p[1].get_level(), 0.6f));
         CATCH_REQUIRE(p[1].get_parameter("h") == "angry");
         CATCH_REQUIRE(p[1].get_parameter("object") == "color of the wand");
-        CATCH_REQUIRE(p[1].to_string() == "za; h=angry; object=\"color of the wand\"; q=0.6");
+        CATCH_REQUIRE(p[1].to_string() == "za; q=0.6; h=angry; object=\"color of the wand\"");
 
         CATCH_REQUIRE(p[2].get_name() == "");
         CATCH_REQUIRE(p[2].get_value() == "en");
@@ -1035,7 +1035,7 @@ std::cerr << "--- message: [" << list.error_messages() << "]\n";
         CATCH_REQUIRE(SNAP_CATCH2_NAMESPACE::nearly_equal(d, 0.6));
         CATCH_REQUIRE(p[1].get_parameter("h") == "angry");
         CATCH_REQUIRE(p[1].get_parameter("object") == "color of the wand");
-        CATCH_REQUIRE(p[1].to_string() == "za=\"South Africa\"; h=angry; object=\"color of the wand\"; q=0.6");
+        CATCH_REQUIRE(p[1].to_string() == "za=\"South Africa\"; q=0.6; h=angry; object=\"color of the wand\"");
 
         CATCH_REQUIRE(p[2].get_name() == "en");
         CATCH_REQUIRE(p[2].get_value() == "");
@@ -1045,7 +1045,7 @@ std::cerr << "--- message: [" << list.error_messages() << "]\n";
         CATCH_REQUIRE(p[2].get_parameter_as_floating_point("f", d));
         CATCH_REQUIRE(SNAP_CATCH2_NAMESPACE::nearly_equal(d, 0.4));
         CATCH_REQUIRE(p[2].get_parameter("cute") == "girls \"are\" dancing");
-        CATCH_REQUIRE(p[2].to_string() == "en; cute=\"girls \\\"are\\\" dancing\"; f=0.4");
+        CATCH_REQUIRE(p[2].to_string() == "en; f=0.4; cute=\"girls \\\"are\\\" dancing\"");
 
         //std::int64_t value(-1);
         //CATCH_REQUIRE(p->has_parameter("q"));
@@ -1268,8 +1268,10 @@ CATCH_TEST_CASE("invalid_parametrized_value_list", "[invalid][string]")
         CATCH_REQUIRE(alt_svc.error_messages() == "a parameter name must be a valid HTTP token.\n"
                                                  "unexpected token after the = sign to assign a parameter's value.\n");
 
-        CATCH_REQUIRE_FALSE(alt_svc.parse("h3 = 123;; color = blue"));
-        CATCH_REQUIRE(alt_svc.error_messages() == "unexpected token (59) in an item list of parameters.\n");
+        // the parser should refused a double ';' but not really as per RFC 6265bis
+        // at least for cookies it's allowed so we can as well allow it everywhere
+        //CATCH_REQUIRE_FALSE(alt_svc.parse("h3 = 123;; color = blue"));
+        //CATCH_REQUIRE(alt_svc.error_messages() == "unexpected token (59) in an item list of parameters.\n");
 
         CATCH_REQUIRE_FALSE(alt_svc.parse("h3 = 123; color += 0x550022"));
         CATCH_REQUIRE(alt_svc.error_messages() == "item parameter \"color\" must be assigned a value.\n");

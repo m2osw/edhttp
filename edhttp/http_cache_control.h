@@ -30,25 +30,25 @@ namespace edhttp
 {
 
 
-class cache_control_settings
+class http_cache_control
 {
 public:
     typedef std::set<std::string>   fields_t;
     typedef std::set<std::string>   tags_t;
 
-    // From the newer spec, the expiration date should be at the most 400 days
+    // From the newer spec, the expiration date should be at most 400 days
     // from now so we clamp the dates (in HTTP/1.1 it was 1 year)
     //
-    static std::int64_t const       AGE_MAXIMUM = 400 * 24 * 60 * 60;
-    static std::int64_t const       IGNORE_VALUE = -1;
+    static constexpr std::int64_t const       AGE_MAXIMUM = 400 * 24 * 60 * 60;
+    static constexpr std::int64_t const       IGNORE_VALUE = -1;
 
-                                    cache_control_settings();
-                                    cache_control_settings(std::string const & info, bool const internal_setup);
+                                    http_cache_control();
+                                    http_cache_control(std::string const & info, bool const internal_setup);
 
     // general handling
     //
-    void                            reset_cache_info();
-    void                            set_cache_info(std::string const & info, bool const internal_setup);
+    void                            reset();
+    void                            from_cache_control_header(std::string const & info, bool const internal_setup);
 
     // response only (server)
     //
@@ -117,17 +117,18 @@ public:
 
 private:
     // in alphabetical order
+    //
     bool                            f_immutable = false;
-    std::int64_t                    f_max_age = 0;
+    std::int64_t                    f_max_age = IGNORE_VALUE;
     std::int64_t                    f_max_stale = IGNORE_VALUE;
     std::int64_t                    f_min_fresh = IGNORE_VALUE;
-    bool                            f_must_revalidate = true;
+    bool                            f_must_revalidate = false;
     bool                            f_no_cache = false;
     bool                            f_no_store = false;
     bool                            f_no_transform = false;
     bool                            f_only_if_cached = false;
     bool                            f_private = false;
-    fields_t                        f_private_field_names = { "Set-Cookie" };
+    fields_t                        f_private_field_names = fields_t();
     bool                            f_proxy_revalidate = false;
     bool                            f_public = false;
     fields_t                        f_revalidate_field_names = fields_t();

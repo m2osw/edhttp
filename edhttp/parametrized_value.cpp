@@ -258,19 +258,19 @@ parametrized_value::parameters_t const & parametrized_value::get_parameters() co
  */
 bool parametrized_value::has_parameter(std::string const & name) const
 {
-    return f_params.contains(snapdev::to_lower(name));
+    return find_parameter(name) != nullptr;
 }
 
 
 bool parametrized_value::parameter_has_value(std::string const & name) const
 {
-    auto const it(f_params.find(snapdev::to_lower(name)));
-    if(it == f_params.end())
+    parameter_t * p(find_parameter(name));
+    if(p == nullptr)
     {
         return false;
     }
 
-    return it->second.has_value();
+    return p->f_value.has_value();
 }
 
 
@@ -288,14 +288,11 @@ bool parametrized_value::parameter_has_value(std::string const & name) const
  */
 std::string parametrized_value::get_parameter(std::string const & name) const
 {
-    auto const it(f_params.find(snapdev::to_lower(name)));
-    if(it == f_params.end())
+    parameter_t * p(find_parameter(name));
+    if(p != nullptr
+    && p->f_value.has_value())
     {
-        return std::string();
-    }
-    if(it->second.has_value())
-    {
-        return it->second.value();
+        return p->f_value.value();
     }
     return std::string();
 }
@@ -303,17 +300,17 @@ std::string parametrized_value::get_parameter(std::string const & name) const
 
 bool parametrized_value::get_parameter_as_integer(std::string const & name, std::int64_t & result) const
 {
-    auto const it(f_params.find(snapdev::to_lower(name)));
-    if(it == f_params.end()
-    || !it->second.has_value()
-    || it->second.value().empty())
+    parameter_t * p(find_parameter(name));
+    if(p == nullptr
+    || !p->f_value.has_value()
+    || p->f_value.value().empty())
     {
         return false;
     }
 
     errno = 0;
     char * end(nullptr);
-    std::int64_t const v(strtol(it->second.value().c_str(), &end, 10));
+    std::int64_t const v(strtol(p->f_value.value().c_str(), &end, 10));
     if((v == -1 && errno != 0)
     || (end != nullptr && *end != '\0'))
     {
@@ -327,17 +324,17 @@ bool parametrized_value::get_parameter_as_integer(std::string const & name, std:
 
 bool parametrized_value::get_parameter_as_floating_point(std::string const & name, double & result) const
 {
-    auto const it(f_params.find(snapdev::to_lower(name)));
-    if(it == f_params.end()
-    || !it->second.has_value()
-    || it->second.value().empty())
+    parameter_t * p(find_parameter(name));
+    if(p == nullptr
+    || !p->f_value.has_value()
+    || p->f_value.value().empty())
     {
         return false;
     }
 
     errno = 0;
     char * end(nullptr);
-    double const v(strtod(it->second.value().c_str(), &end));
+    double const v(strtod(p->f_value.value().c_str(), &end));
     if(( /*v == 0.0 &&*/ errno != 0)
     || (end != nullptr && *end != '\0'))
     {
@@ -349,45 +346,106 @@ bool parametrized_value::get_parameter_as_floating_point(std::string const & nam
 }
 
 
+void parametrized_value::set_parameter(std::string const & name, std::string const & value)
+{
+    parameter_t * p(find_parameter(name));
+    if(p == nullptr)
+    {
+        auto ref(f_params.emplace_back(snapdev::to_lower(name), value));
+        handle_special_parameters(&ref);
+    }
+    else
+    {
+        // replace existing value
+        //
+        p->f_value = value;
+        handle_special_parameters(p);
+    }
+}
+
+
+void parametrized_value::set_parameter_without_value(std::string const & name)
+{
+    parameter_t * p(find_parameter(name));
+    if(p == nullptr)
+    {
+        auto ref(f_params.emplace_back(snapdev::to_lower(name), std::optional<std::string>()));
+        handle_special_parameters(&ref);
+    }
+    else
+    {
+        // replace existing value
+        //
+        p->f_value.reset();
+        handle_special_parameters(p);
+    }
+}
+
+
 /** \brief Add a parameter.
  *
  * This function is used to add a parameter to the parametrized_value object.
  *
  * A parameter has a name and a value.
  *
+ * The parameter is added at the end of the list of parameters.
+ * If duplicates are defined, it does not do anything to the existing
+ * instances. This is important because different parameterized lists are
+ * used differently in HTTP. For example, the `Set-Cookie` header uses
+ * the last valid parameter. In other words, it does not use the last
+ * one if the last one is invalid. Similarly, some headers generate an
+ * error if any of their parameters is duplicated. In most cases, though,
+ * the last value gets used.
+ *
  * \note
  * If the parameter is known for a specific value, then this function
  * parses the value and saves it converted. This currently applies to
  * the "q" parameter. If the value is considered invalid, it is just
- * ignored so for the "q" parameter, the level of the parametrized_value does
- * not change.
+ * ignored so for the "q" parameter, the level of the parametrized_value
+ * does not change.
+ *
+ * \warning
+ * At the moment, the to_string() function outputs the duplicates.
+ * You may want to use the set_parameter() if you are not parsing
+ * a header so that one you do not get duplicates.
  *
  * \param[in] name  The name of the parameter to add.
  * \param[in] value  The value of the parameter.
  */
 void parametrized_value::add_parameter(std::string const & name, std::string const & value)
 {
-    f_params[snapdev::to_lower(name)] = value;
+    auto & ref(f_params.emplace_back(snapdev::to_lower(name), value));
+    handle_special_parameters(&ref);
+}
 
+
+void parametrized_value::handle_special_parameters(parameter_t * p)
+{
     // automatically handle parameters we understand
     //
-    if(name == "q"
-    || name == "Q")
+    if(p->f_name == "q")
     {
         // qvalue: ( "0" [ "." *3DIGIT ] ) / ( "1" [ "." *3"0" ] )
         //
-        if(value.length() >= 1
-        && value.length() <= 5
-        && (value.length() == 1 || value[1] == '.'))
+        if(p->f_value.has_value())
         {
-            double level(-1.0);
-            if(advgetopt::validator_double::convert_string(value, level))
+            if(p->f_value.value().length() >= 1
+            && p->f_value.value().length() <= 5
+            && (p->f_value.value().length() == 1 || p->f_value.value()[1] == '.'))
             {
-                if(level >= 0.0 && level <= 1.0)
+                double level(-1.0);
+                if(advgetopt::validator_double::convert_string(p->f_value.value(), level))
                 {
-                    f_level = level;
+                    if(level >= 0.0 && level <= 1.0)
+                    {
+                        f_level = level;
+                    }
                 }
             }
+        }
+        else
+        {
+            f_level = DEFAULT_LEVEL();
         }
     }
 }
@@ -395,7 +453,9 @@ void parametrized_value::add_parameter(std::string const & name, std::string con
 
 void parametrized_value::add_parameter_without_value(std::string const & name)
 {
-    f_params[snapdev::to_lower(name)] = std::optional<std::string>();
+    std::string const n(snapdev::to_lower(name));
+    auto ref(f_params.emplace_back(n, std::optional<std::string>()));
+    handle_special_parameters(&ref);
 }
 
 
@@ -430,22 +490,22 @@ std::string parametrized_value::to_string() const
         }
     }
 
-    for(auto const & it : f_params)
+    for(auto const & p : f_params)
     {
         result += "; ";
-        result += it.first;
-        if(it.second.has_value()
-        && !it.second.value().empty())
+        result += p.f_name;
+        if(p.f_value.has_value()
+        && !p.f_value.value().empty())
         {
             result += '=';
 
-            if(is_token(it.second.value()))
+            if(is_token(p.f_value.value()))
             {
-                result += it.second.value();
+                result += p.f_value.value();
             }
             else
             {
-                result += qvalue(it.second.value());
+                result += qvalue(p.f_value.value());
             }
         }
     }
@@ -506,6 +566,21 @@ std::string parametrized_value::qvalue(std::string const & value)
 
     return result;
 } // LCOV_EXCL_LINE
+
+
+parametrized_value::parameter_t * parametrized_value::find_parameter(std::string const & name) const
+{
+    std::string const n(snapdev::to_lower(name));
+    for(auto & p : f_params)
+    {
+        if(p.f_name == n)
+        {
+            return const_cast<parametrized_value::parameter_t *>(&p);
+        }
+    }
+
+    return nullptr;
+}
 
 
 

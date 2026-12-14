@@ -351,6 +351,8 @@ std::cerr << "--- token [" << f_value << "] (" << static_cast<int>(f_mode) << ")
                 break;
 
             case token_t::TOK_SEMICOLON:
+            case token_t::TOK_COMMA:
+            case token_t::TOK_EOF:
                 // empty value; we still set it so the flag (has_value())
                 // is properly set to `true`
                 //

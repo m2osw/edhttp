@@ -18,10 +18,9 @@
 
 // self
 //
-#include    "edhttp/cache_control.h"
+#include    "edhttp/http_cache_control.h"
 
 #include    "edhttp/names.h"
-//#include    "edhttp/parametrized_value.h"
 #include    "edhttp/parametrized_value_list.h"
 
 
@@ -33,6 +32,7 @@
 // snapdev
 //
 #include    <snapdev/compare_switch_string.h>
+#include    <snapdev/to_lower.h>
 #include    <snapdev/trim_string.h>
 
 
@@ -55,46 +55,52 @@ namespace edhttp
  * using the set_...() functions and the set_cache_info() if you
  * have cache control data in the form of a standard HTTP string.
  */
-cache_control_settings::cache_control_settings()
+http_cache_control::http_cache_control()
 {
 }
 
 
 /** \brief Initializes a cache control object with the specified info.
  *
- * This function initialize this cache control object with the defaults
- * and then applies the \p info parameters to the controls if \p info is
- * not an empty string.
+ * This function initializes this cache control object with the defaults
+ * and then applies the \p cache_control parameters to the controls if
+ * \p cache_control is not an empty string.
  *
- * \param[in] info  The new cache control information to assign to this object.
+ * \param[in] cache_control  The value of the cache control header to assign
+ *                           to this object.
  * \param[in] internal_setup  Whether to allow our special '!' syntax.
  *
  * \sa set_cache_info()
  */
-cache_control_settings::cache_control_settings(std::string const & info, bool const internal_setup)
+http_cache_control::http_cache_control(std::string const & cache_control, bool const internal_setup)
 {
-    set_cache_info(info, internal_setup);
+    from_cache_control_header(cache_control, internal_setup);
 }
 
 
-/** \brief Reset all the cache information to their defaults.
+/** \brief Reset all the cache control information to their defaults.
  *
- * This function resets all the cache information to their defaults so
- * the object looks as if it just got initialized.
+ * This function resets all the cache control information to their defaults
+ * so the object looks as if it just was created.
  */
-void cache_control_settings::reset_cache_info()
+void http_cache_control::reset()
 {
-    f_max_age = 0;
+    f_immutable = false;
+    f_max_age = IGNORE_VALUE;
     f_max_stale = IGNORE_VALUE;
     f_min_fresh = IGNORE_VALUE;
-    f_must_revalidate = true;
+    f_must_revalidate = false;
     f_no_cache = false;
-    f_no_store = true;
+    f_no_store = false;
     f_no_transform = false;
     f_only_if_cached = false;
     f_private = false;
+    f_private_field_names = fields_t();
+    f_proxy_revalidate = false;
     f_public = false;
+    f_revalidate_field_names = fields_t();
     f_s_maxage = IGNORE_VALUE;
+    f_tags = tags_t();
 }
 
 
@@ -137,7 +143,7 @@ void cache_control_settings::reset_cache_info()
  * \param[in] info  The new cache control information to assign to this object.
  * \param[in] internal_setup  Whether to allow our special '!' syntax.
  */
-void cache_control_settings::set_cache_info(std::string const & info, bool const internal_setup)
+void http_cache_control::from_cache_control_header(std::string const & info, bool const internal_setup)
 {
     // TODO: we want the parametrized_value_list to understand
     //       parameters with values assigned and more than the
@@ -146,9 +152,9 @@ void cache_control_settings::set_cache_info(std::string const & info, bool const
 
     // parse the data with parametrized_value_list
     //
-    parametrized_value_list client_cache_control(info);
+    parametrized_value_list client_cache_control(info, PARAMETRIZED_VALUE_MODE_CACHE_CONTROL);
 
-    // no go through the list of parts and handle them appropriately
+    // now go through the list of parts and handle them appropriately
     //
     parametrized_value::vector_t const & cache_control_parts(client_cache_control.get_parts());
     for(auto const & c : cache_control_parts)
@@ -178,8 +184,12 @@ void cache_control_settings::set_cache_info(std::string const & info, bool const
         //       an item that does not support it
 
         // do a switch first to save a tad bit of time
+        //
+        // unknown entries are simply ignored
+        //
         switch(name[0])
         {
+        case 'I':
         case 'i':
             if(snapdev::compare_upper_exact_switch_string<"IMMUTABLE">(name))
             {
@@ -187,6 +197,7 @@ void cache_control_settings::set_cache_info(std::string const & info, bool const
             }
             break;
 
+        case 'M':
         case 'm':
             if(snapdev::compare_upper_exact_switch_string<"MAX-AGE">(name))
             {
@@ -216,6 +227,7 @@ void cache_control_settings::set_cache_info(std::string const & info, bool const
             }
             break;
 
+        case 'N':
         case 'n':
             if(snapdev::compare_upper_exact_switch_string<"NO-CACHE">(name))
             {
@@ -229,7 +241,7 @@ void cache_control_settings::set_cache_info(std::string const & info, bool const
                     // list of fields that require revalidation
                     //
                     advgetopt::string_list_t list;
-                    advgetopt::split_string(value, list, {","});
+                    advgetopt::split_string(snapdev::to_lower(value), list, {","});
                     for(auto const & l : list)
                     {
                         add_revalidate_field_name(l);
@@ -246,18 +258,20 @@ void cache_control_settings::set_cache_info(std::string const & info, bool const
             }
             break;
 
+        case 'O':
         case 'o':
-            if(snapdev::compare_upper_exact_switch_string<"ONLY-IF_CACHED">(name))
+            if(snapdev::compare_upper_exact_switch_string<"ONLY-IF-CACHED">(name))
             {
                 set_only_if_cached(!negate);
             }
             break;
 
+        case 'P':
         case 'p':
             if(snapdev::compare_upper_exact_switch_string<"PRIVATE">(name))
             {
                 std::string const & value(c.get_value());
-                if(value.empty())
+                if(!c.has_value())
                 {
                     set_private(!negate);
                 }
@@ -266,7 +280,7 @@ void cache_control_settings::set_cache_info(std::string const & info, bool const
                     // list of fields that require revalidation
                     //
                     advgetopt::string_list_t list;
-                    advgetopt::split_string(value, list, {","});
+                    advgetopt::split_string(snapdev::to_lower(value), list, {","});
                     for(auto const & l : list)
                     {
                         add_private_field_name(l);
@@ -283,8 +297,9 @@ void cache_control_settings::set_cache_info(std::string const & info, bool const
             }
             break;
 
+        case 'S':
         case 's':
-            if(snapdev::compare_upper_exact_switch_string<"S-MAXPAGE">(name))
+            if(snapdev::compare_upper_exact_switch_string<"S-MAXAGE">(name))
             {
                 set_s_maxage(c.get_value());
             }
@@ -298,11 +313,8 @@ void cache_control_settings::set_cache_info(std::string const & info, bool const
 /** \brief Set the must-revalidate to true or false.
  *
  * This function should only be called with 'true' to request
- * that the client revalidate the data each time it wants to
+ * that the client revalidates the data each time it wants to
  * access it.
- *
- * However, the flag is set to 'true' by default, so really it
- * is only useful if you want to set the parameter to 'false'.
  *
  * \note
  * This flag may appear in the server response.
@@ -312,7 +324,7 @@ void cache_control_settings::set_cache_info(std::string const & info, bool const
  *
  * \sa get_must_revalidate()
  */
-void cache_control_settings::set_must_revalidate(bool const must_revalidate)
+void http_cache_control::set_must_revalidate(bool const must_revalidate)
 {
     f_must_revalidate = must_revalidate;
 }
@@ -331,7 +343,7 @@ void cache_control_settings::set_must_revalidate(bool const must_revalidate)
  *
  * \sa set_must_revalidate()
  */
-bool cache_control_settings::get_must_revalidate() const
+bool http_cache_control::get_must_revalidate() const
 {
     return f_must_revalidate;
 }
@@ -356,7 +368,7 @@ bool cache_control_settings::get_must_revalidate() const
  *
  * \sa get_private()
  */
-void cache_control_settings::set_private(bool const private_cache)
+void http_cache_control::set_private(bool const private_cache)
 {
     f_private = private_cache;
 }
@@ -381,7 +393,7 @@ void cache_control_settings::set_private(bool const private_cache)
  *
  * \sa set_private()
  */
-bool cache_control_settings::get_private() const
+bool http_cache_control::get_private() const
 {
     return f_private;
 }
@@ -403,7 +415,7 @@ bool cache_control_settings::get_private() const
  *
  * \sa get_proxy_revalidate()
  */
-void cache_control_settings::set_proxy_revalidate(bool const proxy_revalidate)
+void http_cache_control::set_proxy_revalidate(bool const proxy_revalidate)
 {
     f_proxy_revalidate = proxy_revalidate;
 }
@@ -421,7 +433,7 @@ void cache_control_settings::set_proxy_revalidate(bool const proxy_revalidate)
  *
  * \param[in] immutable  Whether the file is immutable or not.
  */
-void cache_control_settings::set_immutable(bool const immutable)
+void http_cache_control::set_immutable(bool const immutable)
 {
     f_immutable = immutable;
 }
@@ -441,7 +453,7 @@ void cache_control_settings::set_immutable(bool const immutable)
  *
  * \return true if the resource is considered immutable.
  */
-bool cache_control_settings::get_immutable() const
+bool http_cache_control::get_immutable() const
 {
     return f_immutable;
 }
@@ -465,7 +477,7 @@ bool cache_control_settings::get_immutable() const
  *
  * \sa set_proxy_revalidate()
  */
-bool cache_control_settings::get_proxy_revalidate() const
+bool http_cache_control::get_proxy_revalidate() const
 {
     return f_proxy_revalidate;
 }
@@ -493,7 +505,7 @@ bool cache_control_settings::get_proxy_revalidate() const
  *
  * \sa get_public()
  */
-void cache_control_settings::set_public(bool const public_cache)
+void http_cache_control::set_public(bool const public_cache)
 {
     f_public = public_cache;
 }
@@ -517,7 +529,7 @@ void cache_control_settings::set_public(bool const public_cache)
  *
  * \sa set_public()
  */
-bool cache_control_settings::get_public() const
+bool http_cache_control::get_public() const
 {
     return f_public;
 }
@@ -551,7 +563,7 @@ bool cache_control_settings::get_public() const
  *
  * \sa add_private_field_name()
  */
-void cache_control_settings::add_revalidate_field_name(std::string const & field_name)
+void http_cache_control::add_revalidate_field_name(std::string const & field_name)
 {
     // we just have to insert, it will be inserted just once
     //
@@ -580,7 +592,7 @@ void cache_control_settings::add_revalidate_field_name(std::string const & field
  *
  * \return A list of field names.
  */
-cache_control_settings::tags_t const & cache_control_settings::get_revalidate_field_names() const
+http_cache_control::tags_t const & http_cache_control::get_revalidate_field_names() const
 {
     return f_revalidate_field_names;
 }
@@ -619,7 +631,7 @@ cache_control_settings::tags_t const & cache_control_settings::get_revalidate_fi
  *
  * \sa add_revalidate_field_name()
  */
-void cache_control_settings::add_private_field_name(std::string const & field_name)
+void http_cache_control::add_private_field_name(std::string const & field_name)
 {
     // we just have to insert, it will be inserted just once
     //
@@ -645,7 +657,7 @@ void cache_control_settings::add_private_field_name(std::string const & field_na
  *
  * \return A list of field names.
  */
-cache_control_settings::tags_t const & cache_control_settings::get_private_field_names() const
+http_cache_control::tags_t const & http_cache_control::get_private_field_names() const
 {
     return f_private_field_names;
 }
@@ -659,24 +671,37 @@ cache_control_settings::tags_t const & cache_control_settings::get_private_field
  *
  * Note that a page which cache is turned off (i.e. Cache-Control has
  * the no-cache parameter set) does not get tagged. These tags will be
- * ignored in that situation.
+ * ignored in that situation. Similarly, if the page is marked `private`
+ * the tags are not required since those are only for intermediate CDN
+ * and proxy caches.
  *
- * By default we use the "Cache-Tag" HTTP header as defined by CloudFlare.
- * The name can be changed in the snapserver.conf file. You may also
- * add multiple names. Drupal uses "X-Drupal-Cache-Tags". Akamai uses
- * "Edge-Cache-Tag".
+ * Possible headers:
+ *
+ * \li Clouflare -- `Cache-Tag: tag1, tag2, tag3`
+ * \li KeyCDN -- `Cache-Tag: tag1 tag2 tag3`
+ * \li Drupal -- `X-Drupal-Cache-Tags: tag1 tag2 tag3`
+ * \li Akamai -- `Edge-Cache-Tag: tag1, tag2, tag3`
+ * \li Fastly -- `Surrogate-Keys: tag1 tag2 tag3`.
+ *
+ * **Note:** KeyCDN uses Cloudflare `Cache-Tag` but supports tags separated
+ *           by spaces or commas.
+ *
+ * At the moment, the edhttp library does not parse or generate those
+ * headers. We may add support for those later.
  *
  * References:
  *
- * https://support.cloudflare.com/hc/en-us/articles/206596608-How-to-Purge-Cache-Using-Cache-Tags-Enterprise-only-
+ * https://developers.cloudflare.com/cache/how-to/purge-cache/purge-by-tags/#add-cache-tag-http-response-headers
  *
  * https://www.drupal.org/docs/8/api/cache-api/cache-tags
  *
  * https://learn.akamai.com/en-us/webhelp/fast-purge/fast-purge/GUID-9AEF6978-697F-410C-A347-8155FDB535C8.html
  *
+ * https://www.fastly.com/blog/surrogate-keys-part-1
+ *
  * \param[in] tag_name  The name of the tag to add to the list.
  */
-void cache_control_settings::add_tag(std::string const & tag_name)
+void http_cache_control::add_tag(std::string const & tag_name)
 {
     // we just have to insert, it will be inserted just once
     //
@@ -694,7 +719,7 @@ void cache_control_settings::add_tag(std::string const & tag_name)
  *
  * \return A list of tag names.
  */
-cache_control_settings::tags_t const & cache_control_settings::get_tags() const
+http_cache_control::tags_t const & http_cache_control::get_tags() const
 {
     return f_tags;
 }
@@ -726,22 +751,9 @@ cache_control_settings::tags_t const & cache_control_settings::get_tags() const
  * \sa update_max_age()
  * \sa get_max_age()
  */
-void cache_control_settings::set_max_age(std::int64_t const max_age)
+void http_cache_control::set_max_age(std::int64_t const max_age)
 {
-    if(max_age >= AGE_MAXIMUM)
-    {
-        // 1 year in seconds
-        //
-        f_max_age = AGE_MAXIMUM;
-    }
-    else if(max_age < 0)
-    {
-        f_max_age = IGNORE_VALUE;
-    }
-    else
-    {
-        f_max_age = max_age;
-    }
+    f_max_age = std::clamp(max_age, IGNORE_VALUE, AGE_MAXIMUM);
 }
 
 
@@ -759,7 +771,7 @@ void cache_control_settings::set_max_age(std::int64_t const max_age)
  * \sa update_max_age()
  * \sa get_max_age()
  */
-void cache_control_settings::set_max_age(std::string const & max_age)
+void http_cache_control::set_max_age(std::string const & max_age)
 {
     // in this case -1 is what we want in case of an error
     // and not 1 year in seconds... no other negative values
@@ -785,7 +797,7 @@ void cache_control_settings::set_max_age(std::string const & max_age)
  * \sa set_max_age()
  * \sa get_max_age()
  */
-void cache_control_settings::update_max_age(std::int64_t max_age)
+void http_cache_control::update_max_age(std::int64_t max_age)
 {
     if(max_age > AGE_MAXIMUM)
     {
@@ -817,7 +829,7 @@ void cache_control_settings::update_max_age(std::int64_t max_age)
  * \sa update_max_age()
  * \sa get_max_age()
  */
-std::int64_t cache_control_settings::get_max_age() const
+std::int64_t http_cache_control::get_max_age() const
 {
     return f_max_age;
 }
@@ -841,7 +853,7 @@ std::int64_t cache_control_settings::get_max_age() const
  *
  * \sa get_no_cache()
  */
-void cache_control_settings::set_no_cache(bool const no_cache)
+void http_cache_control::set_no_cache(bool const no_cache)
 {
     f_no_cache = no_cache;
 }
@@ -862,7 +874,7 @@ void cache_control_settings::set_no_cache(bool const no_cache)
  *
  * \sa set_no_cache()
  */
-bool cache_control_settings::get_no_cache() const
+bool http_cache_control::get_no_cache() const
 {
     return f_no_cache;
 }
@@ -885,7 +897,7 @@ bool cache_control_settings::get_no_cache() const
  *
  * \sa get_no_store()
  */
-void cache_control_settings::set_no_store(bool const no_store)
+void http_cache_control::set_no_store(bool const no_store)
 {
     f_no_store = no_store;
 }
@@ -912,7 +924,7 @@ void cache_control_settings::set_no_store(bool const no_store)
  *
  * \sa set_no_store()
  */
-bool cache_control_settings::get_no_store() const
+bool http_cache_control::get_no_store() const
 {
     return f_no_store;
 }
@@ -936,7 +948,7 @@ bool cache_control_settings::get_no_store() const
  *
  * \sa get_no_transform()
  */
-void cache_control_settings::set_no_transform(bool const no_transform)
+void http_cache_control::set_no_transform(bool const no_transform)
 {
     f_no_transform = no_transform;
 }
@@ -955,7 +967,7 @@ void cache_control_settings::set_no_transform(bool const no_transform)
  *
  * \sa set_no_transform()
  */
-bool cache_control_settings::get_no_transform() const
+bool http_cache_control::get_no_transform() const
 {
     return f_no_transform;
 }
@@ -981,20 +993,9 @@ bool cache_control_settings::get_no_transform() const
  * \sa update_s_maxage()
  * \sa get_s_maxage()
  */
-void cache_control_settings::set_s_maxage(int64_t const s_maxage)
+void http_cache_control::set_s_maxage(std::int64_t const s_maxage)
 {
-    if(s_maxage >= AGE_MAXIMUM)
-    {
-        f_s_maxage = AGE_MAXIMUM;
-    }
-    else if(s_maxage < 0)
-    {
-        f_s_maxage = IGNORE_VALUE;
-    }
-    else
-    {
-        f_s_maxage = s_maxage;
-    }
+    f_s_maxage = std::clamp(s_maxage, IGNORE_VALUE, AGE_MAXIMUM);
 }
 
 
@@ -1012,7 +1013,7 @@ void cache_control_settings::set_s_maxage(int64_t const s_maxage)
  * \sa update_s_maxage()
  * \sa get_s_maxage()
  */
-void cache_control_settings::set_s_maxage(std::string const & s_maxage)
+void http_cache_control::set_s_maxage(std::string const & s_maxage)
 {
     // in this case -1 is what we want in case of an error
     // and not 1 year in seconds... no other negative values
@@ -1038,7 +1039,7 @@ void cache_control_settings::set_s_maxage(std::string const & s_maxage)
  * \sa set_s_maxage()
  * \sa get_s_maxage()
  */
-void cache_control_settings::update_s_maxage(int64_t s_maxage)
+void http_cache_control::update_s_maxage(std::int64_t s_maxage)
 {
     if(s_maxage >= AGE_MAXIMUM)
     {
@@ -1070,7 +1071,7 @@ void cache_control_settings::update_s_maxage(int64_t s_maxage)
  * \sa set_s_maxage()
  * \sa update_s_maxage()
  */
-int64_t cache_control_settings::get_s_maxage() const
+std::int64_t http_cache_control::get_s_maxage() const
 {
     return f_s_maxage;
 }
@@ -1106,20 +1107,9 @@ int64_t cache_control_settings::get_s_maxage() const
  *
  * \sa get_max_stale()
  */
-void cache_control_settings::set_max_stale(int64_t const max_stale)
+void http_cache_control::set_max_stale(std::int64_t const max_stale)
 {
-    if(max_stale >= AGE_MAXIMUM)
-    {
-        f_max_stale = AGE_MAXIMUM;
-    }
-    else if(max_stale < 0)
-    {
-        f_max_stale = IGNORE_VALUE;
-    }
-    else
-    {
-        f_max_stale = max_stale;
-    }
+    f_max_stale = std::clamp(max_stale, IGNORE_VALUE, AGE_MAXIMUM);
 }
 
 
@@ -1137,7 +1127,7 @@ void cache_control_settings::set_max_stale(int64_t const max_stale)
  *
  * \sa get_max_stale()
  */
-void cache_control_settings::set_max_stale(std::string const & max_stale)
+void http_cache_control::set_max_stale(std::string const & max_stale)
 {
     set_max_stale(string_to_seconds(max_stale));
 }
@@ -1167,7 +1157,7 @@ void cache_control_settings::set_max_stale(std::string const & max_stale)
  *
  * \sa set_max_stale()
  */
-int64_t cache_control_settings::get_max_stale() const
+std::int64_t http_cache_control::get_max_stale() const
 {
     return f_max_stale;
 }
@@ -1196,20 +1186,9 @@ int64_t cache_control_settings::get_max_stale() const
  *
  * \sa get_min_fresh()
  */
-void cache_control_settings::set_min_fresh(int64_t const min_fresh)
+void http_cache_control::set_min_fresh(std::int64_t const min_fresh)
 {
-    if(min_fresh >= AGE_MAXIMUM)
-    {
-        f_min_fresh = AGE_MAXIMUM;
-    }
-    else if(min_fresh < 0)
-    {
-        f_min_fresh = IGNORE_VALUE;
-    }
-    else
-    {
-        f_min_fresh = min_fresh;
-    }
+    f_min_fresh = std::clamp(min_fresh, IGNORE_VALUE, AGE_MAXIMUM);
 }
 
 
@@ -1226,7 +1205,7 @@ void cache_control_settings::set_min_fresh(int64_t const min_fresh)
  *
  * \sa get_min_fresh()
  */
-void cache_control_settings::set_min_fresh(std::string const & min_fresh)
+void http_cache_control::set_min_fresh(std::string const & min_fresh)
 {
     set_min_fresh(string_to_seconds(min_fresh));
 }
@@ -1248,7 +1227,7 @@ void cache_control_settings::set_min_fresh(std::string const & min_fresh)
  *
  * \sa set_min_fresh()
  */
-int64_t cache_control_settings::get_min_fresh() const
+std::int64_t http_cache_control::get_min_fresh() const
 {
     return f_min_fresh;
 }
@@ -1271,7 +1250,7 @@ int64_t cache_control_settings::get_min_fresh() const
  *
  * \sa get_only_if_cached()
  */
-void cache_control_settings::set_only_if_cached(bool const only_if_cached)
+void http_cache_control::set_only_if_cached(bool const only_if_cached)
 {
     f_only_if_cached = only_if_cached;
 }
@@ -1299,7 +1278,7 @@ void cache_control_settings::set_only_if_cached(bool const only_if_cached)
  *
  * \sa set_only_if_cached()
  */
-bool cache_control_settings::get_only_if_cached() const
+bool http_cache_control::get_only_if_cached() const
 {
     return f_only_if_cached;
 }
@@ -1324,7 +1303,7 @@ bool cache_control_settings::get_only_if_cached() const
  * \return The number of seconds the string represents
  *         or IGNORE_VALUE on errors.
  */
-int64_t cache_control_settings::string_to_seconds(std::string const & max_age)
+std::int64_t http_cache_control::string_to_seconds(std::string const & max_age)
 {
     if(max_age.empty())
     {
@@ -1335,7 +1314,7 @@ int64_t cache_control_settings::string_to_seconds(std::string const & max_age)
 
     char const * s(max_age.c_str());
     char const * const start(s);
-    int64_t result(0);
+    std::int64_t result(0);
     for(; *s != '\0'; ++s)
     {
         if(*s < '0'
@@ -1370,7 +1349,7 @@ int64_t cache_control_settings::string_to_seconds(std::string const & max_age)
  *
  * \return The smallest of a and b, ignoring either if set to IGNORE_VALUE.
  */
-int64_t cache_control_settings::minimum(int64_t const a, int64_t const b)
+std::int64_t http_cache_control::minimum(std::int64_t const a, std::int64_t const b)
 {
     // if a or b are -1, then return the other
     //
@@ -1389,6 +1368,7 @@ int64_t cache_control_settings::minimum(int64_t const a, int64_t const b)
     //
     return std::min(a, b);
 }
+
 
 
 } // namespace edhttp
