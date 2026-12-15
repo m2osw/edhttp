@@ -457,10 +457,9 @@ std::cerr << "--- got cookie \"" << cookie->get_name() << "\"\n";
         }
         else
         {
-            std::string const & errmsg(cookie->get_error_messages());
             SNAP_LOG_ERROR
                 << "cookie value could not be parsed: "
-                << errmsg
+                << cookie->get_error_messages()
                 << " (input was: \""
                 << value
                 << "\")."

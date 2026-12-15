@@ -164,7 +164,7 @@ public:
             case '"':
                 // found a quoted value
                 //
-std::cerr << "--- found the double quotes but maybe we are missing the QUOTED STRING flag?\n";
+//std::cerr << "--- found the double quotes but maybe we are missing the QUOTED STRING flag?\n";
                 if((f_mode & PARAMETRIZED_VALUE_MODE_QUOTED_STRING) != 0)
                 {
                     bool const keep_quotes((f_mode & PARAMETRIZED_VALUE_MODE_QUOTED_STRING_KEEP_QUOTES) != 0);
@@ -275,7 +275,7 @@ std::cerr << "--- found the double quotes but maybe we are missing the QUOTED ST
                     ungetc(c);
                     f_value = snapdev::trim_string(f_value);
                     f_token = token_t::TOK_VALUE;
-std::cerr << "--- value?! [" << f_value << "] (" << static_cast<int>(allow_value) << ")\n";
+//std::cerr << "--- value?! [" << f_value << "] (" << static_cast<int>(allow_value) << ")\n";
                     return;
                 }
                 else
@@ -295,10 +295,10 @@ std::cerr << "--- value?! [" << f_value << "] (" << static_cast<int>(allow_value
                     && c != ' '
                     && c != '\t')
                     {
-std::cerr << "--- ungetc(" << c << ")\n";
+//std::cerr << "--- ungetc(" << c << ")\n";
                         ungetc(c);
                     }
-std::cerr << "--- token [" << f_value << "] (" << static_cast<int>(f_mode) << ")\n";
+//std::cerr << "--- token [" << f_value << "] (" << static_cast<int>(f_mode) << ")\n";
 
                     if(!is_token(f_value))
                     {
@@ -419,7 +419,7 @@ std::cerr << "--- token [" << f_value << "] (" << static_cast<int>(f_mode) << ")
             std::string const param_name(f_value);
 
             next_token();
-std::cerr << "--- token after the parameter name is: " << static_cast<int>(f_token) << "\n";
+//std::cerr << "--- token after the parameter name is: " << static_cast<int>(f_token) << "\n";
             if(f_token != token_t::TOK_EQUAL)
             {
                 if((f_mode & PARAMETRIZED_VALUE_MODE_PARAMETER_OPTIONAL_VALUE) == 0)
@@ -429,7 +429,7 @@ std::cerr << "--- token after the parameter name is: " << static_cast<int>(f_tok
                                       + "\" must be assigned a value.\n";
                     return false;
                 }
-std::cerr << "--- token after the parameter name STILL is: " << static_cast<int>(f_token) << "\n";
+//std::cerr << "--- token after the parameter name STILL is: " << static_cast<int>(f_token) << "\n";
                 part.add_parameter_without_value(param_name);
             }
             else if((f_mode & PARAMETRIZED_VALUE_MODE_PARAMETER_NAME_ONLY) != 0)
@@ -449,7 +449,7 @@ std::cerr << "--- token after the parameter name STILL is: " << static_cast<int>
                 case token_t::TOK_TOKEN:
                 case token_t::TOK_VALUE:
                 case token_t::TOK_QVALUE:
-std::cerr << "+++ add part parameter [" << param_name << ", " << f_value << "]\n";
+//std::cerr << "+++ add part parameter [" << param_name << ", " << f_value << "]\n";
                     part.add_parameter(param_name, f_value);
 
                     next_token();
@@ -471,11 +471,11 @@ std::cerr << "+++ add part parameter [" << param_name << ", " << f_value << "]\n
                 }
             }
 
-std::cerr << "--- and now token after the parameter name STILL is: " << static_cast<int>(f_token) << "?\n";
+//std::cerr << "--- and now token after the parameter name STILL is: " << static_cast<int>(f_token) << "?\n";
             if(f_token == token_t::TOK_EOF
             || f_token == token_t::TOK_COMMA)
             {
-std::cerr << "--- so we break this one! the next vector error is not here...\n";
+//std::cerr << "--- so we break this one! the next vector error is not here...\n";
                 break;
             }
 
@@ -859,7 +859,7 @@ parametrized_value::level_t parametrized_value_list::get_level(std::string const
     const int max_parts(f_parts.size());
     for(int i(0); i < max_parts; ++i)
     {
-std::cerr << "--- part name [" << f_parts[i].get_name() << "/" << f_parts[i].get_value() << "] searching for [" << name << "]\n";
+//std::cerr << "--- part name [" << f_parts[i].get_name() << "/" << f_parts[i].get_value() << "] searching for [" << name << "]\n";
 
         if(f_parts[i].get_name() == name
         || f_parts[i].get_value() == name)

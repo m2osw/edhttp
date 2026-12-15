@@ -97,7 +97,7 @@
 // snapdev
 //
 #include    <snapdev/compare_switch_string.h>
-//#include    <snapdev/not_reached.h>
+#include    <snapdev/to_lower.h>
 
 
 // C++
@@ -454,10 +454,10 @@ bool domain_cookies::add(http_cookie::pointer_t cookie, http_request::pointer_t 
                 << SNAP_LOG_SEND;
             return false;
         }
-        if(!domain.empty())
+        if(!cookie->get_host_only())
         {
             SNAP_LOG_ERROR
-                << "a cookie whose name starts with __Host-... must not itself define the \"Domain=...\" parameter."
+                << "a cookie whose name starts with __Host-... must not itself define the \"Domain=...\" parameter (it has to be HostOnly)."
                 << SNAP_LOG_SEND;
             return false;
         }
@@ -507,10 +507,7 @@ bool domain_cookies::add(http_cookie::pointer_t cookie, http_request::pointer_t 
     {
         if(request == nullptr)
         {
-            SNAP_LOG_ERROR
-                << "the new cookie domain is missing and the response has no request pointer."
-                << SNAP_LOG_SEND;
-            return false;
+            throw logic_error("the add cannot be called without a request if the domain is empty."); // LCOV_EXCL_LINE
         }
         domain = request->get_host();
         cookie->set_domain(domain);
@@ -562,7 +559,7 @@ http_cookie::vector_t domain_cookies::get(std::string const & name, std::string 
     }
 
     return result;
-}
+} // LCOV_EXCL_LINE
 
 
 
@@ -676,6 +673,7 @@ bool add(http_cookie::pointer_t cookie, http_request::pointer_t request, bool ov
         }
         domain = request->get_host();
     }
+    domain = snapdev::to_lower(domain);
 
     std::string const k(key(domain));
     cookie_cache_t::pointer_t c(get_cookie_cache());
@@ -698,7 +696,7 @@ bool add(http_cookie::pointer_t cookie, http_request::pointer_t request, bool ov
 }
 
 
-http_cookie::vector_t get(std::string const & name, std::string const & domain, std::string const & path)
+http_cookie::vector_t get(std::string const & name, std::string domain, std::string const & path)
 {
     if(domain.empty())
     {
@@ -707,8 +705,9 @@ http_cookie::vector_t get(std::string const & name, std::string const & domain, 
             << SNAP_LOG_SEND;
         return http_cookie::vector_t();
     }
+    domain = snapdev::to_lower(domain);
 
-    std::string const k(key(domain));
+    std::string k(key(domain));
     cookie_cache_t::pointer_t c(get_cookie_cache());
     std::optional<domain_cookies::pointer_t> v(c->get(k));
     if(v.has_value())

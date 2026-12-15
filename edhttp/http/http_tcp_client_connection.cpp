@@ -23,9 +23,6 @@
 
 #include    <edhttp/http/http_tcp_client_async_connection.h>
 #include    <edhttp/exception.h>
-//#include    "edhttp/token.h"
-//#include    "edhttp/uri.h"
-//#include    "edhttp/version.h"
 
 
 // snaplogger
@@ -38,11 +35,6 @@
 #include    <eventdispatcher/exception.h>
 
 
-// libaddr
-//
-//#include    <libaddr/addr_parser.h>
-
-
 // libutf8
 //
 #include    <libutf8/libutf8.h>
@@ -53,12 +45,6 @@
 #include    <snapdev/safe_assert.h>
 #include    <snapdev/hexadecimal_string.h>
 #include    <snapdev/compare_switch_string.h>
-
-// C++
-//
-//#include    <algorithm>
-//#include    <iostream>
-//#include    <sstream>
 
 
 // last include

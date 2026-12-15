@@ -51,7 +51,7 @@ namespace cookie_jar
 
 
 bool                        add(http_cookie::pointer_t cookie, http_request::pointer_t request, bool overwrite = true);
-http_cookie::vector_t       get(std::string const & name, std::string const & domain, std::string const & path);
+http_cookie::vector_t       get(std::string const & name, std::string domain, std::string const & path);
 
 
 

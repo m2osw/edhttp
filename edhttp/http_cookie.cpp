@@ -1220,6 +1220,9 @@ bool http_cookie::key_exact_match(std::string const & name, std::string const & 
  */
 bool http_cookie::key_match(std::string const & name, std::string const & domain, std::string const & path) const
 {
+//std::cerr << "--- match cookie " << f_name << "|" << f_domain << "|" << f_path
+//<< " -- against " << name << "|" << domain << "|" << path << "\n";
+
     // check the name
     //
     if(!name.empty()

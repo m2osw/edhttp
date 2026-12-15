@@ -22,10 +22,6 @@
 #include    <edhttp/http_client_connection.h>
 
 #include    "http/http_client_connection_impl.h"
-//#include    "edhttp/names.h"
-//#include    "edhttp/token.h"
-//#include    "edhttp/uri.h"
-//#include    "edhttp/version.h"
 
 
 // snaplogger
@@ -36,24 +32,6 @@
 // eventdispatcher
 //
 #include    <eventdispatcher/exception.h>
-
-
-// libaddr
-//
-//#include    <libaddr/addr_parser.h>
-
-
-// snapdev
-//
-//#include    <snapdev/base64.h>
-//#include    <snapdev/not_reached.h>
-
-
-// C++
-//
-//#include    <algorithm>
-//#include    <iostream>
-//#include    <sstream>
 
 
 // last include
