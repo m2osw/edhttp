@@ -5,6 +5,7 @@ project=edhttp
 
 [public]
 accepted_characters_cookie="/~:[]@!$&'()*+,="
+accepted_characters_uri_path="~!$&'()*+,=:@"
 accepted_characters_value="!#$%&'()*+-./:<=>?@[]^_`{|}~"
 application_www_form_urlencoded="application/x-www-form-urlencoded"
 http_1_1="HTTP/1.1"

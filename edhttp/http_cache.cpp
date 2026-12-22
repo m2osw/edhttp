@@ -422,6 +422,7 @@ public:
 
     bool                    add(http_cookie::pointer_t cookie, http_request::pointer_t request, bool overwrite);
     http_cookie::vector_t   get(std::string const & name, std::string const & domain, std::string const & path);
+    void                    del(std::string const & name, std::string const & domain, std::string const & path);
 
 private:
     http_cookie::vector_t   f_cookies = http_cookie::vector_t();
@@ -500,7 +501,8 @@ bool domain_cookies::add(http_cookie::pointer_t cookie, http_request::pointer_t 
         {
             ++last_slash;
         }
-        cookie->set_path(path.substr(0, last_slash));
+        path = path.substr(0, last_slash);
+        cookie->set_path(path);
     }
 
     if(domain.empty())
@@ -550,16 +552,53 @@ http_cookie::vector_t domain_cookies::get(std::string const & name, std::string 
 {
     http_cookie::vector_t result;
 
-    for(auto & c : f_cookies)
+    auto it(f_cookies.begin());
+    while(it != f_cookies.end())
     {
-        if(c->key_match(name, domain, path))
+        if((*it)->get_type() == http_cookie_type_t::HTTP_COOKIE_TYPE_DELETE)
         {
-            result.push_back(c);
+            it = f_cookies.erase(it);
+        }
+        else
+        {
+            if((*it)->key_match(name, domain, path))
+            {
+                result.push_back(*it);
+            }
+            ++it;
         }
     }
 
+    std::sort(result.begin(), result.end(), [](http_cookie::pointer_t a, http_cookie::pointer_t b)
+        {
+            ssize_t s(a->get_path().length() - b->get_path().length());
+            if(s != 0)
+            {
+                return s > 0;
+            }
+
+            return a->get_created_on() < b->get_created_on();
+        });
+
     return result;
 } // LCOV_EXCL_LINE
+
+
+void domain_cookies::del(std::string const & name, std::string const & domain, std::string const & path)
+{
+    auto it(f_cookies.begin());
+    while(it != f_cookies.end())
+    {
+        if((*it)->key_exact_match(name, domain, path))
+        {
+            it = f_cookies.erase(it);
+        }
+        else
+        {
+            ++it;
+        }
+    }
+}
 
 
 
@@ -594,7 +633,11 @@ std::string key(std::string const & domain)
     {
         // search for the first '.' before the TLD
         //
-        char const *d(info.f_tld);
+        char const *d(fd + info.f_offset);
+        if(d == fd)
+        {
+            return std::string();
+        }
         for(; d > fd; --d)
         {
             if(d[-1] == '.')
@@ -662,7 +705,8 @@ std::string key(std::string const & domain)
 bool add(http_cookie::pointer_t cookie, http_request::pointer_t request, bool overwrite)
 {
     std::string domain(cookie->get_domain());
-    if(domain.empty())
+    bool const use_request_host(domain.empty());
+    if(use_request_host)
     {
         if(request == nullptr)
         {
@@ -675,9 +719,65 @@ bool add(http_cookie::pointer_t cookie, http_request::pointer_t request, bool ov
     }
     domain = snapdev::to_lower(domain);
 
+    if(!use_request_host
+    && request != nullptr)
+    {
+        // if we are not using the request host, then we must make sure that
+        // the domains are a match
+        //
+        std::string const host(request->get_host());
+        if(host != domain
+        && !host.ends_with("." + domain))
+        {
+            SNAP_LOG_ERROR
+                << "cookie \""
+                << cookie->get_name()
+                << "\" with domain \""
+                << domain
+                << "\" does not match the request domain \""
+                << host
+                << "\"."
+                << SNAP_LOG_SEND;
+            return false;
+        }
+    }
+
     std::string const k(key(domain));
+    if(k.empty())
+    {
+        return false;
+    }
     cookie_cache_t::pointer_t c(get_cookie_cache());
     std::optional<domain_cookies::pointer_t> v(c->get(k));
+
+    http_cookie_type_t const t(cookie->get_type());
+    if(t == http_cookie_type_t::HTTP_COOKIE_TYPE_DELETE)
+    {
+        if(v.has_value())
+        {
+            std::string path(cookie->get_path());
+            if(path.empty())
+            {
+                if(request == nullptr)
+                {
+                    SNAP_LOG_ERROR
+                        << "the new cookie path is missing and the response has no request pointer; we cannot delete this cookie."
+                        << SNAP_LOG_SEND;
+                    return false;
+                }
+                path = request->get_path();
+                std::string::size_type last_slash(path.rfind('/'));
+                if(last_slash == 0)
+                {
+                    ++last_slash;
+                }
+                path = path.substr(0, last_slash);
+            }
+            v.value()->del(cookie->get_name(), domain, path);
+        }
+        return false;
+    }
+
     if(v.has_value())
     {
         return v.value()->add(cookie, request, overwrite);
@@ -708,6 +808,10 @@ http_cookie::vector_t get(std::string const & name, std::string domain, std::str
     domain = snapdev::to_lower(domain);
 
     std::string k(key(domain));
+    if(k.empty())
+    {
+        return http_cookie::vector_t();
+    }
     cookie_cache_t::pointer_t c(get_cookie_cache());
     std::optional<domain_cookies::pointer_t> v(c->get(k));
     if(v.has_value())

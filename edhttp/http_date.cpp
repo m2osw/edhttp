@@ -404,9 +404,11 @@ time_t string_to_date(std::string const & date)
             }
 
             // check whether the other characters follow
+            //
             if(strncmp(f_s + 3, g_month_name[f_time_info.tm_mon] + 3, g_month_length[f_time_info.tm_mon] - 3) == 0)
             {
                 // full month (not in the specs)
+                //
                 f_s += g_month_length[f_time_info.tm_mon];
             }
             else
@@ -489,6 +491,7 @@ time_t string_to_date(std::string const & date)
             //             /  "PST" / "PDT"
             //             /  1ALPHA
             //             / ( ("+" / "-") 4DIGIT )
+            //
             if((f_s[0] == 'u' && f_s[1] == 't' && f_s[2] == '\0')                 // UT
             || (f_s[0] == 'u' && f_s[1] == 't' && f_s[2] == 'c' && f_s[3] == '\0')  // UTC (not in the spec...)
             || (f_s[0] == 'g' && f_s[1] == 'm' && f_s[2] == 't' && f_s[3] == '\0')) // GMT
@@ -544,10 +547,12 @@ time_t string_to_date(std::string const & date)
             else
             {
                 // invalid time zone
+                //
                 return false;
             }
 
             // WARNING: the time zone doesn't get skipped!
+            //
             return true;
         }
 
@@ -599,6 +604,7 @@ time_t string_to_date(std::string const & date)
         bool parse()
         {
             // support for YYYY-MM-DD
+            //
             if(f_date.size() == 10
             && f_s[4] == '-'
             && f_s[7] == '-')
@@ -630,6 +636,7 @@ time_t string_to_date(std::string const & date)
             }
 
             // week day (optional in RFC822)
+            //
             if(*f_s >= 'a' && *f_s <= 'z')
             {
                 if(!parse_week_day())
@@ -639,6 +646,7 @@ time_t string_to_date(std::string const & date)
                     // the second test is needed because the string gets
                     // simplified and thus numbers 1 to 9 generate a string
                     // one shorter
+                    //
                     if((strlen(f_s) == 11 + 1 + 8
                      && f_s[11 + 1 + 8 - 6] == ':'
                      && f_s[11 + 1 + 8 - 3] == ':')
@@ -655,6 +663,7 @@ time_t string_to_date(std::string const & date)
                 if(f_s[0] == ' ')
                 {
                     // the ANSI format is completely random!
+                    //
                     return parse_ansi();
                 }
 

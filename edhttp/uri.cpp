@@ -37,6 +37,7 @@
 #include    <snapdev/not_reached.h>
 #include    <snapdev/safe_assert.h>
 #include    <snapdev/tokenize_string.h>
+#include    <snapdev/to_lower.h>
 
 
 // libutf8
@@ -206,7 +207,7 @@ uri::uri(
     {
         throw invalid_uri(
               "URI \""
-            + u
+            + libutf8::to_visible_ascii(u)
             + "\" is considered invalid ("
             + f_last_error_message
             + ").");
@@ -282,6 +283,12 @@ bool uri::set_uri(
         , bool accept_path
         , bool accept_ip)
 {
+    if(str.find('\0') != std::string::npos)
+    {
+        f_last_error_message = "URI string cannot include a '\\0' character.";
+        return false;
+    }
+
     char const * u(str.c_str());
 
     // retrieve the scheme
@@ -549,21 +556,21 @@ bool uri::set_uri(
 
         // break-up the domain in sub-domains, base domain, and TLD
         //
-        if(full_domain_name[0] != '[')
-        {
-            full_domain_name = urldecode(full_domain_name, 0, &f_last_error_message);
-            if(full_domain_name.empty())
-            {
-                return false;
-            }
-        }
+        //if(full_domain_name[0] != '[') -- we need punycode, not urldecode()
+        //{
+        //    full_domain_name = urldecode(full_domain_name, 0, &f_last_error_message);
+        //    if(full_domain_name.empty())
+        //    {
+        //        return false;
+        //    }
+        //}
         if(!process_domain(full_domain_name, sub_domain_names, domain_name, tld))
         {
             if(!accept_ip)
             {
                 f_last_error_message =
                       "could not verify domain name \""
-                    + full_domain_name
+                    + libutf8::to_visible_ascii(full_domain_name)
                     + "\".";
                 return false;
             }
@@ -958,7 +965,8 @@ std::string uri::get_uri(std::string const & redact) const
     // outside of the standard ASCII letters and those definitively require
     // URL encoding to work right.
     //
-    result += urlencode(full_domain());
+    //result += urlencode(full_domain()); -- we need to look into punycode for UTF-8 characters
+    result += full_domain();
     if(f_port != scheme_to_port(f_scheme))
     {
         result += ':';
@@ -1494,11 +1502,12 @@ bool uri::process_domain(
     // "localhost" or a machine on the LAN; in that case, we do not define
     // a TLD or sub-domain names
     //
-    char const * fd(full_domain_name.c_str());
-    if(is_accepted_domain(full_domain_name))
+    std::string const lc(snapdev::to_lower(full_domain_name));
+    char const * fd(lc.c_str());
+    if(is_accepted_domain(lc))
     {
         sub_domain_names.clear();
-        domain_name = full_domain_name;
+        domain_name = lc;
         tld.clear();
         return true;
     }
@@ -1519,13 +1528,14 @@ bool uri::process_domain(
         return false;
     }
 
+    char const *compute_domain_name(fd + info.f_offset);
+
     // got the TLD, save it in the user's supplied variable
     //
-    tld = urldecode(info.f_tld);
+    tld = compute_domain_name;
 
     // search where the domain name starts
     //
-    char const *compute_domain_name(fd + info.f_offset);
     while(compute_domain_name > fd)
     {
         --compute_domain_name;
@@ -1535,7 +1545,7 @@ bool uri::process_domain(
             break;
         }
     }
-    domain_name = urldecode(std::string(compute_domain_name, info.f_tld - compute_domain_name));
+    domain_name = std::string(compute_domain_name, fd + info.f_offset - compute_domain_name);
 
     // now cut the remainder on each period, these are the sub-domains
     // there may be none if there are no other periods in the full name
@@ -1546,7 +1556,7 @@ bool uri::process_domain(
         //
         --compute_domain_name;
     }
-    std::string all_sub_domains(std::string(fd, compute_domain_name - fd));
+    std::string const all_sub_domains(std::string(fd, compute_domain_name - fd));
 
     // verify that all the sub-domains are valid (i.e. no "..")
     //
@@ -1564,20 +1574,6 @@ bool uri::process_domain(
                 //
                 return false; // LCOV_EXCL_LINE
             }
-
-            // make sure it is decodable
-            //
-            sub_domain = urldecode(sub_domain);
-
-            // TODO: look into whether we have to check for periods in the
-            //       decoded sub-domain names (i.e. a %2E is probably not a
-            //       valid character in a sub-domain name, at the same time
-            //       if we reach here, there should not be such a DNS entry...
-            //       but not automatically because a hacker can take an IP
-            //       and use it with any URI and send an HTTP request that
-            //       way... still, we would catch that in our domain/website
-            //       canonicalization.) Maybe we should decode the domain part
-            //       first, then parse it.
         }
     }
 
@@ -2102,7 +2098,7 @@ std::string uri::path(bool encoded) const
             {
                 output += '/';
             }
-            output += urlencode(segment, "~");
+            output += urlencode(segment, g_name_edhttp_accepted_characters_uri_path);
         }
         return output;
     }

@@ -50,6 +50,7 @@
 #include    <snapdev/compare_switch_string.h>
 #include    <snapdev/hexadecimal_string.h>
 #include    <snapdev/not_used.h>
+#include    <snapdev/to_lower.h>
 
 
 // idn2
@@ -251,6 +252,17 @@ void http_cookie::set_domain(std::string domain)
     {
         domain.erase(0, 1);
     }
+    domain = snapdev::to_lower(domain);
+
+    {
+        tld_result const r(tld_validate_domain(domain));
+        if(TLD_RESULT_SUCCESS != r)
+        {
+            throw cookie_parse_exception("invalid cookie domain.");
+        }
+    }
+
+#if 0
     if(domain.empty())
     {
         throw cookie_parse_exception("the domain of a cookie cannot just be \".\".");
@@ -315,6 +327,7 @@ void http_cookie::set_domain(std::string domain)
     }
     // note: verifying the last segment length is not required since we are
     //       about to call the tld() function which has no TLD that long
+#endif
 
     // test special domains first (such as localhost)
     //
@@ -491,9 +504,9 @@ void http_cookie::encode_and_set_path(std::string raw_path)
  */
 void http_cookie::set_delete()
 {
-    // January 1, 1970 00:00:00 is represented as 0
+    // January 1, 1970 00:00:00 is represented as 0 (== COOKIE_DELETE)
     //
-    f_expires = 0;
+    f_expires = COOKIE_DELETE;
 }
 
 
@@ -516,7 +529,7 @@ void http_cookie::set_session()
     // invalid expiration date; will not be included which makes the cookie
     // a session cookie (deleted when the window is closed)
     //
-    f_expires = -1;
+    f_expires = COOKIE_SESSION;
 }
 
 
@@ -599,7 +612,7 @@ void http_cookie::set_expires(time_t date_time)
     {
         // too late -- delete that cookie
         //
-        f_expires = 0;
+        f_expires = COOKIE_DELETE;
     }
     else
     {
@@ -654,7 +667,7 @@ void http_cookie::set_expires_in(std::int64_t seconds)
 
     if(seconds <= 0)
     {
-        f_expires = 0;
+        f_expires = COOKIE_DELETE;
     }
     else
     {
@@ -910,14 +923,17 @@ std::string const & http_cookie::get_value() const
  */
 http_cookie_type_t http_cookie::get_type() const
 {
-    if(f_expires < 0)
+    if(f_expires == COOKIE_SESSION)
     {
         return http_cookie_type_t::HTTP_COOKIE_TYPE_SESSION;
     }
-    if(f_expires == 0)
+
+    if(f_expires == COOKIE_DELETE
+    || f_expires <= time(nullptr))
     {
         return http_cookie_type_t::HTTP_COOKIE_TYPE_DELETE;
     }
+
     return http_cookie_type_t::HTTP_COOKIE_TYPE_PERMANENT;
 }
 

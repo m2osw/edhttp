@@ -34,10 +34,16 @@
 #include    "catch_main.h"
 
 
+// libutf8
+//
+#include    <libutf8/libutf8.h>
+
+
 // snapdev
 //
 #include    <snapdev/hexadecimal_string.h>
 #include    <snapdev/tokenize_string.h>
+#include    <snapdev/to_lower.h>
 
 
 // snaplogger
@@ -643,7 +649,7 @@ CATCH_TEST_CASE("uri", "[uri][domain]")
                 .f_fragment                           = "",
             },
             {
-                .f_original_uri                       = "snapwebsites://@parlement%2Eco%2euk/////folder/electric/bill?line%5B3%5D=129.07#quantity",
+                .f_original_uri                       = "snapwebsites://@parlement.co.uk/////folder/electric/bill?line%5B3%5D=129.07#quantity",
                 .f_uri                                = "snapwebsites://parlement.co.uk:80/folder/electric/bill?line%5B3%5D=129.07#quantity",
                 .f_redacted_uri                       = "snapwebsites://parlement.co.uk:80/folder/electric/bill?line%5B3%5D=129.07#quantity",
                 .f_website_uri                        = "snapwebsites://parlement.co.uk/",
@@ -1552,10 +1558,11 @@ CATCH_TEST_CASE("uri_manual", "[uri]")
         // domain / sub-domain
         //
         std::string domain(SNAP_CATCH2_NAMESPACE::random_string(1, 63, SNAP_CATCH2_NAMESPACE::character_t::CHARACTER_LETTERS) + ".org");
+        std::string lc_domain(snapdev::to_lower(domain));
         u.set_domain(domain);
-        CATCH_REQUIRE(u.full_domain() == domain);
+        CATCH_REQUIRE(u.full_domain() == lc_domain);
         CATCH_REQUIRE(".org" == u.top_level_domain());
-        CATCH_REQUIRE(domain.substr(0, domain.length() - 4) == u.domain());
+        CATCH_REQUIRE(lc_domain.substr(0, lc_domain.length() - 4) == u.domain());
 
         // port
         //
@@ -1589,7 +1596,7 @@ CATCH_TEST_CASE("uri_manual", "[uri]")
             path += '/';
             path += segment;
             bare_segments.push_back(segment);
-            segments.push_back(edhttp::urlencode(segment, "~"));
+            segments.push_back(edhttp::urlencode(segment, "~!$&'()*+,=:@"));
         }
         u.set_path(path);
         CATCH_REQUIRE(u.path(false) == snapdev::join_strings(bare_segments, "/"));
@@ -1634,7 +1641,7 @@ CATCH_TEST_CASE("uri_manual", "[uri]")
         expected_uri += ":";
         expected_uri += edhttp::urlencode(password);
         expected_uri += "@";
-        expected_uri += domain;
+        expected_uri += lc_domain;
         expected_uri += ":";
         expected_uri += std::to_string(port);
         expected_uri += "/";
@@ -1671,21 +1678,34 @@ CATCH_TEST_CASE("uri_error", "[uri][domain][error]")
             {
                 continue;
             }
-            std::string url("bad://character%");
+            std::string url("bad://character-");
             std::string bad_character(snapdev::int_to_hex(c, (rand() & 1) != 0, 2));
-            url += bad_character;
+            //url += bad_character;
+            url += static_cast<char>(c);
             url += ".com";
-            CATCH_REQUIRE_THROWS_MATCHES(
-                      edhttp::uri(url)
-                    , edhttp::invalid_uri
-                    , Catch::Matchers::ExceptionMessage(
-                                "edhttp_exception: URI \"bad://character%"
-                              + bad_character
-                              + ".com\" is considered invalid (urldecode(\"character%"
-                              + bad_character
-                              + ".com\", 0x0000, ...) failed because a %"
-                              + bad_character
-                              + " character represents an invalid character.)."));
+            if(c == '\0')
+            {
+                CATCH_REQUIRE_THROWS_MATCHES(
+                          edhttp::uri(url)
+                        , edhttp::invalid_uri
+                        , Catch::Matchers::ExceptionMessage(
+                                    "edhttp_exception: URI \""
+                                  + libutf8::to_visible_ascii(url)
+                                  + "\" is considered invalid (URI string cannot include a '\\0' character.)."));
+            }
+            else
+            {
+std::cerr << "--- testing character: " << libutf8::to_visible_ascii(url) << "\n";
+                CATCH_REQUIRE_THROWS_MATCHES(
+                          edhttp::uri(url)
+                        , edhttp::invalid_uri
+                        , Catch::Matchers::ExceptionMessage(
+                                    "edhttp_exception: URI \""
+                                  + libutf8::to_visible_ascii(url)
+                                  + "\" is considered invalid (could not verify domain name \""
+                                  + libutf8::to_visible_ascii(url)
+                                  + "\".)."));
+            }
         }
 
         for(int c(0x7F); c < 0x100; ++c)

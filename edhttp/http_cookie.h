@@ -37,6 +37,8 @@ namespace edhttp
 
 
 constexpr time_t const                      COOKIE_MAXIMUM_TIMEOUT = 86400LL * 400LL;
+constexpr time_t const                      COOKIE_SESSION         = -1;
+constexpr time_t const                      COOKIE_DELETE          = 0;
 
 
 enum class http_cookie_type_t
@@ -124,7 +126,7 @@ private:
     std::string         f_value = std::string();        // the cookie value (binary buffer)
     std::string         f_domain = std::string();       // domain for which the cookie is valid
     std::string         f_path = std::string();         // path under which the cookie is valid
-    time_t              f_expires = -1;                 // when to expire the cookie (if null, session, if past delete)
+    time_t              f_expires = COOKIE_SESSION;     // when to expire the cookie, or COOKIE_SESSION, or COOKIE_DELETE
     http_same_site_t    f_same_site = http_same_site_t::HTTP_SAME_SITE_UNKNOWN;
     bool                f_partitioned = false;          // whether third party cookies get partitioned
     bool                f_secure = false;               // only valid on HTTPS
