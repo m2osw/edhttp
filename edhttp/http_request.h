@@ -102,6 +102,7 @@ public:
     void                        set_path(std::string const & path);
     void                        set_header(std::string name, std::string const & value);
     void                        set_post(std::string const & name, std::string const & value);
+    void                        set_query_option(std::string const & name, std::int64_t value);
     void                        set_query_option(std::string const & name, std::string const & value);
     void                        set_basic_auth(std::string const & username, std::string const & secret);
     void                        set_data(std::string const & data);

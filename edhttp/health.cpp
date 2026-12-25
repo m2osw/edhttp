@@ -123,6 +123,7 @@ public:
     std::string         get_status() const;
 
     // tcp_server_connection implementation
+    //
     virtual void        process_accept();
 
 private:
@@ -132,6 +133,7 @@ private:
 
 class health_client_connection
     : public ed::tcp_server_client_message_connection
+    , public http_server_client_handler
 {
 public:
                                 health_client_connection(
@@ -140,6 +142,8 @@ public:
 
                                 health_client_connection(health_client_connection const &) = delete;
     health_client_connection &  operator = (health_client_connection const &) = delete;
+
+    void                        process_read();
 
 private:
     health_server_connection *  f_server = nullptr;
@@ -217,6 +221,32 @@ health_client_connection::health_client_connection(
     : tcp_server_client_message_connection(client)
     , f_server(server)
 {
+}
+
+
+void health_client_connection::process_read()
+{
+    int const s(get_socket());
+    if(s == -1)
+    {
+        // as far as I know this should never happen
+        //
+        SNAP_LOG_ERROR
+            << "process_read() called with a closed socket."
+            << SNAP_LOG_SEND;
+        return false;
+    }
+
+    ssize_t r(read(f_buffer + f_pos, sizeof(f_buffer) - f_pos));
+    if(r < 0)
+    {
+        SNAP_LOG_ERROR
+            << "process_read() failed reading from socket."
+            << SNAP_LOG_SEND;
+        return false;
+    }
+
+    f_size += r;
 }
 
 

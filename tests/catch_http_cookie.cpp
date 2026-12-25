@@ -2081,7 +2081,7 @@ CATCH_TEST_CASE("http_cookie_error", "[cookie][error]")
                   cookie.set_domain(".")
                 , edhttp::cookie_parse_exception
                 , Catch::Matchers::ExceptionMessage(
-                          "edhttp_exception: the domain of a cookie cannot just be \".\"."));
+                          "edhttp_exception: invalid cookie domain."));
     }
     CATCH_END_SECTION()
 
@@ -2092,7 +2092,7 @@ CATCH_TEST_CASE("http_cookie_error", "[cookie][error]")
                   cookie.set_domain(".example.unknown")
                 , edhttp::cookie_parse_exception
                 , Catch::Matchers::ExceptionMessage(
-                          "edhttp_exception: invalid domain name (unknown TLD--error code: 5)."));
+                          "edhttp_exception: invalid domain name (unknown TLD--error code: 7)."));
     }
     CATCH_END_SECTION()
 
@@ -2103,7 +2103,7 @@ CATCH_TEST_CASE("http_cookie_error", "[cookie][error]")
                   cookie.set_domain(".example..com")
                 , edhttp::cookie_parse_exception
                 , Catch::Matchers::ExceptionMessage(
-                          "edhttp_exception: invalid domain name (unknown TLD--error code: 4)."));
+                          "edhttp_exception: invalid cookie domain."));
     }
     CATCH_END_SECTION()
 
@@ -2114,7 +2114,7 @@ CATCH_TEST_CASE("http_cookie_error", "[cookie][error]")
                   cookie.set_domain("www..example.com")
                 , edhttp::cookie_parse_exception
                 , Catch::Matchers::ExceptionMessage(
-                          "edhttp_exception: invalid domain name (unknown TLD--error code: 4)."));
+                          "edhttp_exception: invalid cookie domain."));
     }
     CATCH_END_SECTION()
 
@@ -2125,7 +2125,7 @@ CATCH_TEST_CASE("http_cookie_error", "[cookie][error]")
                   cookie.set_domain("..example.com")
                 , edhttp::cookie_parse_exception
                 , Catch::Matchers::ExceptionMessage(
-                          "edhttp_exception: the domain of a cookie cannot start with more than one \".\"."));
+                          "edhttp_exception: invalid cookie domain."));
     }
     CATCH_END_SECTION()
 
@@ -2136,7 +2136,7 @@ CATCH_TEST_CASE("http_cookie_error", "[cookie][error]")
                   cookie.set_domain(".\xFF\xFFxemple.com") // completely invalid UTF-8
                 , edhttp::cookie_parse_exception
                 , Catch::Matchers::ExceptionMessage(
-                          "edhttp_exception: the domain of a cookie must only include domain name compatible characters."));
+                          "edhttp_exception: invalid cookie domain."));
     }
     CATCH_END_SECTION()
 
@@ -2147,7 +2147,7 @@ CATCH_TEST_CASE("http_cookie_error", "[cookie][error]")
                   cookie.set_domain(".example.com.")
                 , edhttp::cookie_parse_exception
                 , Catch::Matchers::ExceptionMessage(
-                          "edhttp_exception: invalid domain name (unknown TLD--error code: 5)."));
+                          "edhttp_exception: invalid cookie domain."));
     }
     CATCH_END_SECTION()
 
@@ -2158,7 +2158,7 @@ CATCH_TEST_CASE("http_cookie_error", "[cookie][error]")
                   cookie.set_domain("127.0.0.1")
                 , edhttp::cookie_parse_exception
                 , Catch::Matchers::ExceptionMessage(
-                          "edhttp_exception: invalid domain name (unknown TLD--error code: 5)."));
+                          "edhttp_exception: invalid domain name (unknown TLD--error code: 7)."));
     }
     CATCH_END_SECTION()
 
@@ -2169,7 +2169,7 @@ CATCH_TEST_CASE("http_cookie_error", "[cookie][error]")
                   cookie.set_domain(".ex@mple.com")
                 , edhttp::cookie_parse_exception
                 , Catch::Matchers::ExceptionMessage(
-                          "edhttp_exception: the domain of a cookie must only include domain name compatible characters."));
+                          "edhttp_exception: invalid cookie domain."));
     }
     CATCH_END_SECTION()
 
@@ -2187,7 +2187,7 @@ CATCH_TEST_CASE("http_cookie_error", "[cookie][error]")
                   cookie.set_domain(domain)
                 , edhttp::cookie_parse_exception
                 , Catch::Matchers::ExceptionMessage(
-                          "edhttp_exception: a domain name cannot be more than 253 characters total."));
+                          "edhttp_exception: invalid cookie domain."));
     }
     CATCH_END_SECTION()
 
@@ -2210,7 +2210,7 @@ CATCH_TEST_CASE("http_cookie_error", "[cookie][error]")
                   cookie.set_domain(domain)
                 , edhttp::cookie_parse_exception
                 , Catch::Matchers::ExceptionMessage(
-                          "edhttp_exception: a domain name segment cannot be more than 63 characters long."));
+                          "edhttp_exception: invalid cookie domain."));
     }
     CATCH_END_SECTION()
 
@@ -2221,22 +2221,22 @@ CATCH_TEST_CASE("http_cookie_error", "[cookie][error]")
                   cookie.set_domain("-example.com")
                 , edhttp::cookie_parse_exception
                 , Catch::Matchers::ExceptionMessage(
-                          "edhttp_exception: a domain name segment cannot start with a \"-\"."));
+                          "edhttp_exception: invalid cookie domain."));
         CATCH_REQUIRE_THROWS_MATCHES(
                   cookie.set_domain(".-example.com")
                 , edhttp::cookie_parse_exception
                 , Catch::Matchers::ExceptionMessage(
-                          "edhttp_exception: a domain name segment cannot start with a \"-\"."));
+                          "edhttp_exception: invalid cookie domain."));
         CATCH_REQUIRE_THROWS_MATCHES(
                   cookie.set_domain("example-.com")
                 , edhttp::cookie_parse_exception
                 , Catch::Matchers::ExceptionMessage(
-                          "edhttp_exception: a domain name segment cannot end with a \"-\"."));
+                          "edhttp_exception: invalid cookie domain."));
         CATCH_REQUIRE_THROWS_MATCHES(
                   cookie.set_domain(".example-.com")
                 , edhttp::cookie_parse_exception
                 , Catch::Matchers::ExceptionMessage(
-                          "edhttp_exception: a domain name segment cannot end with a \"-\"."));
+                          "edhttp_exception: invalid cookie domain."));
     }
     CATCH_END_SECTION()
 
@@ -2247,7 +2247,7 @@ CATCH_TEST_CASE("http_cookie_error", "[cookie][error]")
                   cookie.set_domain("xx--bad.com")
                 , edhttp::cookie_parse_exception
                 , Catch::Matchers::ExceptionMessage(
-                          "edhttp_exception: a domain name segment cannot have two \"--\" in a row at position 3 and 4 which doesn't start with \"xn--\"."));
+                          "edhttp_exception: invalid cookie domain."));
     }
     CATCH_END_SECTION()
 
@@ -2258,7 +2258,7 @@ CATCH_TEST_CASE("http_cookie_error", "[cookie][error]")
                   cookie.set_domain("∑∞≠.com")
                 , edhttp::cookie_parse_exception
                 , Catch::Matchers::ExceptionMessage(
-                          "edhttp_exception: the domain of a cookie must only include domain name compatible characters."));
+                          "edhttp_exception: invalid cookie domain."));
     }
     CATCH_END_SECTION()
 

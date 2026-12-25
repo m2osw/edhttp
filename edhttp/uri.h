@@ -151,6 +151,7 @@ public:
 
     // query string handling
     //
+    void                        set_query_option(std::string const & name, std::int64_t value);
     void                        set_query_option(std::string const & name, std::string const & value);
     void                        add_query_option(std::string const & name, std::string const & value);
     void                        unset_query_option(std::string const & name);

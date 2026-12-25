@@ -793,6 +793,18 @@ void http_request::set_post(std::string const & name, std::string const & value)
 }
 
 
+void http_request::set_query_option(std::string const & name, std::int64_t value)
+{
+    f_uri.set_query_option(name, value);
+}
+
+
+void http_request::set_query_option(std::string const & name, std::string const & value)
+{
+    f_uri.set_query_option(name, value);
+}
+
+
 void http_request::set_basic_auth(std::string const & username, std::string const & secret)
 {
     verify_mutable();

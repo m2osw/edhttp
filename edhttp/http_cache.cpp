@@ -420,7 +420,7 @@ class domain_cookies
 public:
     typedef std::shared_ptr<domain_cookies>     pointer_t;
 
-    bool                    add(http_cookie::pointer_t cookie, http_request::pointer_t request, bool overwrite);
+    http_cookie::pointer_t  add(http_cookie::pointer_t cookie, http_request::pointer_t request, bool overwrite);
     http_cookie::vector_t   get(std::string const & name, std::string const & domain, std::string const & path);
     void                    del(std::string const & name, std::string const & domain, std::string const & path);
 
@@ -429,7 +429,7 @@ private:
 };
 
 
-bool domain_cookies::add(http_cookie::pointer_t cookie, http_request::pointer_t request, bool overwrite)
+http_cookie::pointer_t domain_cookies::add(http_cookie::pointer_t cookie, http_request::pointer_t request, bool overwrite)
 {
     // cookies are keyed and need to be unique based on:
     //  * name
@@ -453,21 +453,21 @@ bool domain_cookies::add(http_cookie::pointer_t cookie, http_request::pointer_t 
             SNAP_LOG_ERROR
                 << "a cookie whose name starts with __Host-... must include the \"Path=/\" parameter."
                 << SNAP_LOG_SEND;
-            return false;
+            return http_cookie::pointer_t();
         }
         if(!cookie->get_host_only())
         {
             SNAP_LOG_ERROR
                 << "a cookie whose name starts with __Host-... must not itself define the \"Domain=...\" parameter (it has to be HostOnly)."
                 << SNAP_LOG_SEND;
-            return false;
+            return http_cookie::pointer_t();
         }
         if(!cookie->get_secure())
         {
             SNAP_LOG_ERROR
                 << "a cookie whose name starts with __Host-... must include the \"Secure\" parameter."
                 << SNAP_LOG_SEND;
-            return false;
+            return http_cookie::pointer_t();
         }
     }
     else if(name.length() >= 9
@@ -480,7 +480,7 @@ bool domain_cookies::add(http_cookie::pointer_t cookie, http_request::pointer_t 
             SNAP_LOG_ERROR
                 << "a cookie whose name starts with __Secure-... must include the \"Secure\" parameter."
                 << SNAP_LOG_SEND;
-            return false;
+            return http_cookie::pointer_t();
         }
     }
 
@@ -493,7 +493,7 @@ bool domain_cookies::add(http_cookie::pointer_t cookie, http_request::pointer_t 
             SNAP_LOG_ERROR
                 << "the new cookie path is missing and the response has no request pointer."
                 << SNAP_LOG_SEND;
-            return false;
+            return http_cookie::pointer_t();
         }
         path = request->get_path();
         std::string::size_type last_slash(path.rfind('/'));
@@ -526,7 +526,7 @@ bool domain_cookies::add(http_cookie::pointer_t cookie, http_request::pointer_t 
             {
                 cookie->set_created_on(c->get_created_on());
                 *c = *cookie;
-                return true;
+                return c;
             }
 
             SNAP_LOG_WARNING
@@ -538,13 +538,13 @@ bool domain_cookies::add(http_cookie::pointer_t cookie, http_request::pointer_t 
                 << path
                 << "\" already exists."
                 << SNAP_LOG_SEND;
-            return false;
+            return http_cookie::pointer_t();
         }
     }
 
     f_cookies.emplace_back(cookie);
 
-    return true;
+    return cookie;
 }
 
 
@@ -702,7 +702,7 @@ std::string key(std::string const & domain)
  *
  * \return true if the cookie was added, false otherwise.
  */
-bool add(http_cookie::pointer_t cookie, http_request::pointer_t request, bool overwrite)
+http_cookie::pointer_t add(http_cookie::pointer_t cookie, http_request::pointer_t request, bool overwrite)
 {
     std::string domain(cookie->get_domain());
     bool const use_request_host(domain.empty());
@@ -713,7 +713,7 @@ bool add(http_cookie::pointer_t cookie, http_request::pointer_t request, bool ov
             SNAP_LOG_ERROR
                 << "the new cookie domain is missing and no request pointer was specified."
                 << SNAP_LOG_SEND;
-            return false;
+            return http_cookie::pointer_t();
         }
         domain = request->get_host();
     }
@@ -738,14 +738,14 @@ bool add(http_cookie::pointer_t cookie, http_request::pointer_t request, bool ov
                 << host
                 << "\"."
                 << SNAP_LOG_SEND;
-            return false;
+            return http_cookie::pointer_t();
         }
     }
 
     std::string const k(key(domain));
     if(k.empty())
     {
-        return false;
+        return http_cookie::pointer_t();
     }
     cookie_cache_t::pointer_t c(get_cookie_cache());
     std::optional<domain_cookies::pointer_t> v(c->get(k));
@@ -763,7 +763,7 @@ bool add(http_cookie::pointer_t cookie, http_request::pointer_t request, bool ov
                     SNAP_LOG_ERROR
                         << "the new cookie path is missing and the response has no request pointer; we cannot delete this cookie."
                         << SNAP_LOG_SEND;
-                    return false;
+                    return http_cookie::pointer_t();
                 }
                 path = request->get_path();
                 std::string::size_type last_slash(path.rfind('/'));
@@ -775,7 +775,7 @@ bool add(http_cookie::pointer_t cookie, http_request::pointer_t request, bool ov
             }
             v.value()->del(cookie->get_name(), domain, path);
         }
-        return false;
+        return http_cookie::pointer_t();
     }
 
     if(v.has_value())
@@ -785,14 +785,18 @@ bool add(http_cookie::pointer_t cookie, http_request::pointer_t request, bool ov
     else
     {
         domain_cookies::pointer_t dc(std::make_shared<domain_cookies>());
-        if(!dc->add(cookie, request, overwrite))
+        if(dc->add(cookie, request, overwrite))
         {
-            return false;
+            magpie::set_result_t r(c->set(k, dc));
+            if(r == magpie::set_result_t::SET_RESULT_ADDED
+            || r == magpie::set_result_t::SET_RESULT_UPDATED)
+            {
+                return cookie;
+            }
         }
-        magpie::set_result_t r(c->set(k, dc));
-        return r == magpie::set_result_t::SET_RESULT_ADDED
-            || r == magpie::set_result_t::SET_RESULT_UPDATED;
     }
+
+    return http_cookie::pointer_t();
 }
 
 

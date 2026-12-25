@@ -1674,15 +1674,11 @@ CATCH_TEST_CASE("uri_error", "[uri][domain][error]")
 
         for(int c(0); c < 0x20; ++c)
         {
-            if(c == '\t')
-            {
-                continue;
-            }
             std::string url("bad://character-");
             std::string bad_character(snapdev::int_to_hex(c, (rand() & 1) != 0, 2));
-            //url += bad_character;
             url += static_cast<char>(c);
             url += ".com";
+//std::cerr << "--- testing character: " << libutf8::to_visible_ascii(url) << "\n";
             if(c == '\0')
             {
                 CATCH_REQUIRE_THROWS_MATCHES(
@@ -1695,36 +1691,36 @@ CATCH_TEST_CASE("uri_error", "[uri][domain][error]")
             }
             else
             {
-std::cerr << "--- testing character: " << libutf8::to_visible_ascii(url) << "\n";
+                std::string bad_char;
+                bad_char += static_cast<char>(c);
                 CATCH_REQUIRE_THROWS_MATCHES(
                           edhttp::uri(url)
                         , edhttp::invalid_uri
                         , Catch::Matchers::ExceptionMessage(
                                     "edhttp_exception: URI \""
                                   + libutf8::to_visible_ascii(url)
-                                  + "\" is considered invalid (could not verify domain name \""
-                                  + libutf8::to_visible_ascii(url)
-                                  + "\".)."));
+                                  + "\" is considered invalid (could not verify domain name \"character-"
+                                  + libutf8::to_visible_ascii(bad_char)
+                                  + ".com\".)."));
             }
         }
 
         for(int c(0x7F); c < 0x100; ++c)
         {
-            std::string url("bad://character%");
-            std::string bad_character(snapdev::int_to_hex(c, (rand() & 1) != 0, 2));
+            std::string url("bad://character-");
+            std::string bad_character;
+            bad_character += static_cast<char>(c);
             url += bad_character;
             url += ".com";
             CATCH_REQUIRE_THROWS_MATCHES(
                       edhttp::uri(url)
                     , edhttp::invalid_uri
                     , Catch::Matchers::ExceptionMessage(
-                                "edhttp_exception: URI \"bad://character%"
-                              + bad_character
-                              + ".com\" is considered invalid (urldecode(\"character%"
-                              + bad_character
-                              + ".com\", 0x0000, ...) failed because a %"
-                              + bad_character
-                              + " character represents an invalid character.)."));
+                                "edhttp_exception: URI \"bad://character-"
+                              + libutf8::to_visible_ascii(bad_character)
+                              + ".com\" is considered invalid (could not verify domain name \"character-"
+                              + libutf8::to_visible_ascii(bad_character)
+                              + ".com\".)."));
         }
     }
     CATCH_END_SECTION()

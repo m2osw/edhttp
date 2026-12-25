@@ -530,8 +530,6 @@ bool uri::set_uri(
             return false;
         }
 
-        // force a username if a password is defined
-        //
         if(!username.empty())
         {
             username = urldecode(username, 0, &f_last_error_message);
@@ -542,6 +540,8 @@ bool uri::set_uri(
         }
         if(!password.empty())
         {
+            // force a username if a password is defined
+            //
             if(username.empty())
             {
                 f_last_error_message = "a username must be defined when a password is specified.";
@@ -1512,11 +1512,16 @@ bool uri::process_domain(
         return true;
     }
 
+    tld_result const rv(tld_validate_domain(full_domain_name));
+    if(TLD_RESULT_SUCCESS != rv)
+    {
+        return false;
+    }
+
     // otherwise lets determine the TLD using the tld()
     // function from the libtld library
-
-    // (note that the URI is expected to be encoded so the UTF-8
-    // encoding is the same as ASCII)
+    //
+    // (note domains may include UTF-8 characters but only if they use punycode)
     //
     tld_info info;
     tld_result r(::tld(fd, &info));
@@ -2044,7 +2049,7 @@ void uri::set_path(std::string uri_path)
         }
     }
 
-    // the input was valid, save the new result
+    // the input was valid, save the new path
     //
     f_path.swap(p);
 }
@@ -2315,6 +2320,12 @@ std::string uri::option(int part, std::string & name) const
 uri::uri_options_t const& uri::options_list() const
 {
     return f_options;
+}
+
+
+void uri::set_query_option(std::string const & name, std::int64_t value)
+{
+    set_query_option(name, std::to_string(value));
 }
 
 

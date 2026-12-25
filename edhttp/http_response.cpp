@@ -172,7 +172,9 @@ std::string http_response::get_header(token const & name) const
 }
 
 
-// this was moved to the cookie_jar instead
+// this was moved to the cookie_jar instead; the cookie_jar::get() will
+// return all the cookies with a given name / path / domain; if you
+// want the cookies of this specific response then use the get_cookies()
 //
 //http_cookie const * http_response::get_cookie(std::string const & name) const
 //{
@@ -191,12 +193,31 @@ std::string http_response::get_header(token const & name) const
 //
 //    return &*it;
 //}
-//
-//
-//http_cookie::vector_t const & http_response::get_cookies() const
-//{
-//    return f_cookies;
-//}
+
+
+/** \brief Get the cookies received by this response.
+ *
+ * This function returns a vector of cookies that were received in
+ * this response. If no cookies were received this list will be empty.
+ *
+ * \note
+ * At this time, the cookie saved here is the pointer of the cookie
+ * in the cookie jar. In other words, if you receive multiple responses
+ * in a raw, the last copy of the cookie is returned. In other words,
+ * the value may not be what was received in this response. It may be
+ * the value from another response.
+ * \note
+ * If this proves to be an issue, I may change that to keep the exact
+ * cookie that we received and as the user of this class you'd have to
+ * do a call to the cookie jar to retrieve the cookie with the most
+ * current value.
+ *
+ * \return A vector of cookies.
+ */
+http_cookie::vector_t const & http_response::get_cookies() const
+{
+    return f_cookies;
+}
 
 
 /** \brief Return the body of the response.
@@ -453,7 +474,11 @@ std::cerr << "--- found a set-cookie....\n";
             // add() function already logs an error message
             //
 std::cerr << "--- got cookie \"" << cookie->get_name() << "\"\n";
-            snapdev::NOT_USED(cache::cookie_jar::add(cookie, f_request));
+            cookie = cache::cookie_jar::add(cookie, f_request);
+            if(cookie != nullptr)
+            {
+                f_cookies.push_back(cookie);
+            }
         }
         else
         {
@@ -826,73 +851,74 @@ char const * get_reason_phrase_by_code(http_response_code_t code)
 {
     switch(code)
     {
-    case 100: return "Continue";
-    case 101: return "Switching Protocols";
-    case 102: return "Processing";
-    case 103: return "Early Hints";
-    //case 104: return "Upload Resumption Supported"; -- this was temporary
+    case HTTP_RESPONSE_CODE_CONTINUE:                        return "Continue";
+    case HTTP_RESPONSE_CODE_SWITCHING_PROTOCOLS:             return "Switching Protocols";
+    case HTTP_RESPONSE_CODE_PROCESSING:                      return "Processing";
+    case HTTP_RESPONSE_CODE_EARLY_HINTS:                     return "Early Hints";
+    case HTTP_RESPONSE_CODE_UPLOAD_RESUMPTION_SUPPORTED:     return "Upload Resumption Supported";
 
-    case 200: return "OK";
-    case 201: return "Created";
-    case 202: return "Accepted";
-    case 203: return "Non-Authoritative Information";
-    case 204: return "No Content";
-    case 205: return "Reset Content";
-    case 206: return "Partial Content";
-    case 207: return "Multi-Status";
-    case 208: return "Already Reported";
-    case 226: return "IM Used";
+    case HTTP_RESPONSE_CODE_OK:                              return "OK";
+    case HTTP_RESPONSE_CODE_CREATED:                         return "Created";
+    case HTTP_RESPONSE_CODE_ACCEPTED:                        return "Accepted";
+    case HTTP_RESPONSE_CODE_NON_AUTHORITATIVE_INFO:          return "Non-Authoritative Information";
+    case HTTP_RESPONSE_CODE_NO_CONTENT:                      return "No Content";
+    case HTTP_RESPONSE_CODE_RESET_CONTENT:                   return "Reset Content";
+    case HTTP_RESPONSE_CODE_PARTIAL_CONTENT:                 return "Partial Content";
+    case HTTP_RESPONSE_CODE_MULTI_STATUS:                    return "Multi-Status";
+    case HTTP_RESPONSE_CODE_ALREADY_REPORTED:                return "Already Reported";
+    case HTTP_RESPONSE_CODE_IM_USED:                         return "IM Used";
 
-    case 300: return "Multiple Choices";
-    case 301: return "Moved Permanently";
-    case 302: return "Found";
-    case 303: return "See Other";
-    case 304: return "Not Modified";
-    case 305: return "Use Proxy";
-    case 307: return "Temporary Redirect";
-    case 308: return "Permanent Redirect";
+    case HTTP_RESPONSE_CODE_MULTIPLE_CHOICES:                return "Multiple Choices";
+    case HTTP_RESPONSE_CODE_MOVED_PERMANENTLY:               return "Moved Permanently";
+    case HTTP_RESPONSE_CODE_FOUND:                           return "Found";
+    case HTTP_RESPONSE_CODE_SEE_OTHER:                       return "See Other";
+    case HTTP_RESPONSE_CODE_NOT_MODIFIED:                    return "Not Modified";
+    case HTTP_RESPONSE_CODE_USE_PROXY:                       return "Use Proxy";
+    case HTTP_RESPONSE_CODE_SWITCH_PROXY:                    return "Switch Proxy"; // obsolete
+    case HTTP_RESPONSE_CODE_TEMPORARY_REDIRECT:              return "Temporary Redirect";
+    case HTTP_RESPONSE_CODE_PERMANENT_REDIRECT:              return "Permanent Redirect";
 
-    case 400: return "Bad Request";
-    case 401: return "Unauthorized";
-    case 402: return "Payment Required";
-    case 403: return "Forbidden";
-    case 404: return "Not Found";
-    case 405: return "Method Not Allowed";
-    case 406: return "Not Acceptable";
-    case 407: return "Proxy Authentication Required";
-    case 408: return "Request Timeout";
-    case 409: return "Conflict";
-    case 410: return "Gone";
-    case 411: return "Length Required";
-    case 412: return "Precondition Failed";
-    case 413: return "Content Too Large";
-    case 414: return "URI Too Long";
-    case 415: return "Unsupported Media Type";
-    case 416: return "Range Not Satisfiable";
-    case 417: return "Expectation Failed";
-    //case 418: return "I'm a teapot"; -- obsolete
-    case 421: return "Misdirected Request";
-    case 422: return "Unprocessable Content";
-    case 423: return "Locked";
-    case 424: return "Failed Dependency";
-    case 425: return "Too Early";
-    case 426: return "Upgrade Required";
-    case 428: return "Precondition Required";
-    case 429: return "Too Many Requests";
-    case 431: return "Request Header Fields Too Large";
-    case 451: return "Unavailable For Legal Reasons";
+    case HTTP_RESPONSE_CODE_BAD_REQUEST:                     return "Bad Request";
+    case HTTP_RESPONSE_CODE_UNAUTHORIZED:                    return "Unauthorized";
+    case HTTP_RESPONSE_CODE_PAYMENT_REQUIRED:                return "Payment Required";
+    case HTTP_RESPONSE_CODE_FORBIDDEN:                       return "Forbidden";
+    case HTTP_RESPONSE_CODE_NOT_FOUND:                       return "Not Found";
+    case HTTP_RESPONSE_CODE_METHOD_NOT_ALLOWED:              return "Method Not Allowed";
+    case HTTP_RESPONSE_CODE_NOT_ACCEPTABLE:                  return "Not Acceptable";
+    case HTTP_RESPONSE_CODE_PROXY_AUTH_REQUIRED:             return "Proxy Authentication Required";
+    case HTTP_RESPONSE_CODE_REQUEST_TIMEOUT:                 return "Request Timeout";
+    case HTTP_RESPONSE_CODE_CONFLICT:                        return "Conflict";
+    case HTTP_RESPONSE_CODE_GONE:                            return "Gone";
+    case HTTP_RESPONSE_CODE_LENGTH_REQUIRED:                 return "Length Required";
+    case HTTP_RESPONSE_CODE_PRECONDITION_FAILED:             return "Precondition Failed";
+    case HTTP_RESPONSE_CODE_REQUEST_ENTITY_TOO_LARGE:        return "Content Too Large";
+    case HTTP_RESPONSE_CODE_REQUEST_URI_TOO_LONG:            return "URI Too Long";
+    case HTTP_RESPONSE_CODE_UNSUPPORTED_MEDIA_TYPE:          return "Unsupported Media Type";
+    case HTTP_RESPONSE_CODE_REQUESTED_RANGE_NOT_SATISFIABLE: return "Range Not Satisfiable";
+    case HTTP_RESPONSE_CODE_EXPECTATION_FAILED:              return "Expectation Failed";
+    case HTTP_RESPONSE_CODE_TEAPOT:                          return "I'm a teapot"; // obsolete
+    case HTTP_RESPONSE_CODE_MISDIRECTED_REQUEST:             return "Misdirected Request";
+    case HTTP_RESPONSE_CODE_UNPROCESSABLE_ENTITY:            return "Unprocessable Content";
+    case HTTP_RESPONSE_CODE_LOCKED:                          return "Locked";
+    case HTTP_RESPONSE_CODE_FAILED_DEPENDENCY:               return "Failed Dependency";
+    case HTTP_RESPONSE_CODE_TOO_EARLY:                       return "Too Early";
+    case HTTP_RESPONSE_CODE_UPGRADE_REQUIRED:                return "Upgrade Required";
+    case HTTP_RESPONSE_CODE_PRECONDITION_REQUIRED:           return "Precondition Required";
+    case HTTP_RESPONSE_CODE_TOO_MANY_REQUESTS:               return "Too Many Requests";
+    case HTTP_RESPONSE_CODE_REQUEST_HEADER_FIELDS_TOO_LARGE: return "Request Header Fields Too Large";
+    case HTTP_RESPONSE_CODE_UNAVAILABLE_FOR_LEGAL_REASONS:   return "Unavailable For Legal Reasons";
 
-    case 500: return "Internal Server Error";
-    case 501: return "Not Implemented";
-    case 502: return "Bad Gateway";
-    case 503: return "Service Unavailable";
-    case 504: return "Gateway Timeout";
-    case 505: return "HTTP Version Not Supported";
-    case 506: return "Variant Also Negotiates";
-    case 507: return "Insufficient Storage";
-    case 508: return "Loop Detected";
-    //case 510: return "Not Extended "; -- obsolete
-    case 511: return "Network Authentication Required";
+    case HTTP_RESPONSE_CODE_INTERNAL_SERVER_ERROR:           return "Internal Server Error";
+    case HTTP_RESPONSE_CODE_NOT_IMPLEMENTED:                 return "Not Implemented";
+    case HTTP_RESPONSE_CODE_BAD_GATEWAY:                     return "Bad Gateway";
+    case HTTP_RESPONSE_CODE_SERVICE_UNAVAILABLE:             return "Service Unavailable";
+    case HTTP_RESPONSE_CODE_GATEWAY_TIMEOUT:                 return "Gateway Timeout";
+    case HTTP_RESPONSE_CODE_HTTP_VERSION_NOT_SUPPORTED:      return "HTTP Version Not Supported";
+    case HTTP_RESPONSE_CODE_VARIANT_ALSO_NEGOTIATES:         return "Variant Also Negotiates";
+    case HTTP_RESPONSE_CODE_INSUFFICIENT_STORAGE:            return "Insufficient Storage";
+    case HTTP_RESPONSE_CODE_LOOP_DETECTED:                   return "Loop Detected";
+    case HTTP_RESPONSE_CODE_NOT_EXTENDED:                    return "Not Extended "; // obsolete
+    case HTTP_RESPONSE_CODE_NETWORK_AUTHENTICATION_REQUIRED: return "Network Authentication Required";
     }
 
     return nullptr;
